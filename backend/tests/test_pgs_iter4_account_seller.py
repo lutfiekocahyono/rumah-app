@@ -246,10 +246,12 @@ class TestSeller:
         s = requests.get(f"{API}/stores/pgs-official")
         assert s.status_code == 200 and s.json()["product_count"] >= 6618 and "phone" not in s.json()
 
+    @pytest.mark.skip(reason="Verifikasi Toko removed: only Super Admin opens stores (see test_iter77_admin_open_store.py)")
     def test_pgs_official_locked(self, admin):
         r = requests.put(f"{API}/admin/stores/pgs-official/status", headers=admin, json={"status": "suspended"})
         assert r.status_code == 400
 
+    @pytest.mark.skip(reason="buyers can no longer open stores: only Super Admin (see test_iter77_admin_open_store.py)")
     def test_store_lifecycle(self, admin):
         t = _register("TEST_sel")
         h = H(t["token"])

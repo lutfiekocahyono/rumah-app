@@ -1,0 +1,43 @@
+{
+  "summary": "Tested the change that makes store opening Super Admin only, on both backend and frontend. Backend: 17/17 pytest passed. POST /api/stores returns 403 'Pembukaan toko baru hanya dilakukan oleh Super Admin' for buyers and for admin. POST /api/admin/stores returns 403 for buyer and branch admin and 422 for a short password or a bad email. It returns 400 for a duplicate store name (case-insensitive), for an email already used by a new store, for demo@pgs.id and for the name 'Mitra PGS Jombang'. It creates an active store and a store_admin user, the new admin can log in, and /me/store, /seller/report and /seller/orders all work. GET /api/admin/stores and PUT /api/admin/stores/{id}/status return 404/405, so they are removed. Frontend at 390px: the buyer's Akun 'Toko' group shows only 'Alamat & Kontak Toko'. Jombang sees 'Kelola Toko', which opens /seller with Pesanan, Stok and Harga Cabang. The admin Akun has no 'Verifikasi Toko' and keeps 'Toko PGS Sidoarjo'. In Admin Panel, 'Buka Toko' opens /admin/new-store. All 4 client-side errors, the server errors (existing email, duplicate name) and the success card new-store-done work. The new store admin logs in, sees the 'Pengelola Toko' badge and reaches the Seller Center. As a buyer, /seller shows seller-no-store with no Buka Toko button, and /admin/new-store redirects to Akun. On wide screens (1920px) the Super Admin sidebar item 'Pengaturan Toko' opens /admin/new-store. No deprecated Expo packages were seen in the changed files.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/me/store", "issue": "Old logic is still there: if status == 'rejected', saving sets status back to 'pending' ('re-submit'). The verification screen and endpoints are gone, so a pending store can never be approved. Legacy stores with status 'rejected' (st_453cf3b977, st_b39bf75553, st_8016823ad9) can get stuck in 'pending'. seller.py:220-221"},
+      {"endpoint": "POST /api/admin/stores", "issue": "The user is inserted before the store and there is no rollback. If the store insert fails, an orphan store_admin user is left. There is also no unique index on stores.name_lower or users.email, so two concurrent requests can both pass the duplicate checks. seller.py:550-562"},
+      {"endpoint": "Super Admin store management", "issue": "Removing GET /admin/stores and PUT /admin/stores/{id}/status means the Super Admin has no way to list, suspend or delete a store opened via Buka Toko. Product gap; flag to the owner if needed."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "admin/new-store success card", "issue": "On success, the new-store-done card is shown at the top of the ScrollView, but the user is scrolled down at the button. On a 390x844 viewport the success message is off-screen and the user only sees an empty form. Scroll to the top on success (ScrollView ref scrollTo({y:0})) or show the card or a toast near the button. If the next submit fails, the old success card stays visible next to the new error.", "testID": "new-store-done", "priority": "MEDIUM"},
+      {"component": "SellerShell sidebar (wide web)", "issue": "Race while auth loads: product-editor/list.tsx computes admin = user?.role === 'admin', and before useAuth finishes loading SellerShell renders the non-admin menu (Manajemen Stok, Chat, Pengaturan Toko -> /seller). After a hard reload, a fast click on 'Pengaturan Toko' sent the Super Admin to /seller ('Akun ini belum mengelola toko'). After auth loaded, the menu was correct and the link went to /admin/new-store. Suggestion: show a loader in SellerShell while auth is loading.", "testID": "nav-pengaturan-toko", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Legacy buyer-owned stores", "issue": "acct1@pgs.id (role customer) still owns ACTIVE store 'Toko Satu' (st_c789b1a7c3), and test_seller_1794109880@example.com (customer) owns active 'TEST_Toko 09880'. These owners no longer have any Akun entry to the Seller Center (they can only type /seller), and the stores still appear in the admin product-list store chips. Decide whether to migrate these owners to role store_admin or deactivate the stores.", "affected_testIDs": ["menu-kelola-toko"]}
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter77_admin_open_store.py", "/app/test_reports/pytest/pytest_iter77.xml"],
+  "action_items": [
+    "new-store.tsx: on success, scroll to the top (or show the success message near the save button) so the 'sudah aktif' confirmation is visible; clear `done` when a new submit starts.",
+    "seller.py PUT /me/store: remove the rejected -> pending re-submit logic (seller.py:220-221) and the 'Perbaiki data toko lalu simpan untuk mengajukan ulang' text in seller/index.tsx:117, because verification no longer exists.",
+    "Decide what to do with legacy buyer-owned stores (acct1@pgs.id 'Toko Satu' is active; 3 'rejected' TEST stores and 'TEST_Toko 09880' left by earlier test runs). These old TEST stores were NOT created in this run, so I did not delete them.",
+    "Optional: unique indexes on stores.name_lower and users.email, and roll back the user insert if the store insert fails, in POST /api/admin/stores.",
+    "Optional: SellerShell should wait for auth loading before rendering the role-based menu.",
+    "Old regression test /app/backend/tests/test_pgs_iter4_account_seller.py (and parts of iter66/67) still opens stores through POST /api/stores and will now fail by design; update it or retire it."
+  ],
+  "critical_code_review_comments": [
+    "seller.py POST /stores keeps the StoreIn body, so an invalid body returns 422 before the 403; harmless.",
+    "admin/new-store.tsx: guarded twice, by admin/_layout.tsx (redirect) and by an in-screen role check. Good. Client-side validation matches the backend Pydantic rules.",
+    "seller-no-store testID is on the subtitle Text, not on the card; fine for tests."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter77_admin_open_store.py (new)"],
+  "success_rate": {"backend": "100% (17/17)", "frontend": "100% of requested flows passed; 1 UX issue (success card off-screen) and 1 low-priority auth-loading race"},
+  "seed_data_creation": "Created and then deleted by id: pytest stores 'TEST Toko <hex>' with store_admin users (deleted in fixture teardown); UI store 'TEST UI Toko 54439' (st_5f834bf00a) and user test_ui77_54439@example.com (user_8415a0e96810), plus the matching admin activity_logs entries 'Membuka toko ...' and the test users' login logs. DB checked after cleanup: none of my records remain.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Web login: localStorage token injection did not log in (the app overwrote or ignored it); log in through the UI with email-input / password-input / login-submit. Admin activity is stored in the activity_logs collection (field detail). Pre-existing TEST stores st_453cf3b977, st_ec55e73baf, st_b39bf75553 and st_8016823ad9 come from older iterations.",
+  "rca_of_issue": "Success card off-screen: in new-store.tsx the `done` Card is the first child of the ScrollView, and the save button is at the bottom; nothing scrolls the view after setDone()."
+}

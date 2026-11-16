@@ -53,7 +53,7 @@ export default function SellerHome() {
     setBusy(true);
     setErr("");
     try {
-      setStore(store ? await api.editStore(form) : await api.openStore(form));
+      setStore(await api.editStore(form));
       setForm(null);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -61,9 +61,9 @@ export default function SellerHome() {
   if (!user) {
     return (
       <View style={[adminStyles.root, { paddingTop: insets.top }]}>
-        <ScreenHeader title="Toko Saya" />
+        <ScreenHeader title="Kelola Toko" />
         <View style={{ padding: spacing.lg, gap: spacing.md }}>
-          <Text style={adminStyles.muted}>Masuk dulu untuk membuka toko.</Text>
+          <Text style={adminStyles.muted}>Masuk dengan akun admin toko untuk mengelola toko.</Text>
           <PrimaryButton label="Masuk" onPress={() => router.push("/login" as any)} />
         </View>
       </View>
@@ -74,29 +74,27 @@ export default function SellerHome() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[adminStyles.root, { paddingTop: insets.top }]} testID="seller-screen">
-      <ScreenHeader title="Toko Saya" />
+      <ScreenHeader title="Kelola Toko" />
       {store === undefined ? <ActivityIndicator color={colors.brandPrimary} style={{ marginTop: spacing.xl }} /> : (
         <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: insets.bottom + spacing["2xl"] }} keyboardShouldPersistTaps="handled">
           {err ? <Text style={adminStyles.err} testID="seller-error">{err}</Text> : null}
           {form ? (
             <Card>
-              <Text style={styles.h}>{store ? "Ubah Profil Toko" : "Buka Toko Baru"}</Text>
-              {!store ? <Text style={adminStyles.muted}>Toko akan diverifikasi admin sebelum tampil di marketplace.</Text> : null}
+              <Text style={styles.h}>Ubah Profil Toko</Text>
               <Field testID="store-name" label="Nama toko" value={form.name} onChangeText={(t) => set({ name: t })} placeholder="Contoh: Toko Berkah Jaya" />
               <Field testID="store-desc" label="Deskripsi toko" value={form.description} onChangeText={(t) => set({ description: t })} multiline />
               <Field testID="store-city" label="Kota" value={form.city} onChangeText={(t) => set({ city: t })} />
               <Field testID="store-phone" label="No. HP / WhatsApp toko (opsional)" value={form.phone} onChangeText={(t) => set({ phone: t })} keyboardType="phone-pad" />
               <Field testID="store-address" label="Alamat toko untuk Ambil di toko (opsional)" value={form.address ?? ""} onChangeText={(t) => set({ address: t })} multiline />
               <Field testID="store-hours" label="Jam ambil pesanan (opsional)" value={form.pickup_hours ?? ""} onChangeText={(t) => set({ pickup_hours: t })} placeholder="Contoh: Senin–Sabtu 08.00–16.00" />
-              <PrimaryButton testID="store-submit" label={store ? "Simpan" : "Ajukan Toko"} onPress={submit} loading={busy} />
+              <PrimaryButton testID="store-submit" label="Simpan" onPress={submit} loading={busy} />
               <PrimaryButton label="Batal" variant="outline" onPress={() => setForm(null)} />
             </Card>
           ) : !store ? (
             <Card>
               <Icon name="storefront-outline" size={40} color={colors.brandPrimary} />
-              <Text style={styles.h}>Mulai berjualan di Pusat Grosir Sidoarjo</Text>
-              <Text style={adminStyles.muted}>Buka toko gratis, tambah produk, dan jangkau pembeli grosir & eceran.</Text>
-              <PrimaryButton testID="open-store-btn" label="Buka Toko" onPress={() => setForm({ name: "", description: "", city: "Sidoarjo", phone: user.phone ?? "", logo: "" })} />
+              <Text style={styles.h}>Akun ini belum mengelola toko</Text>
+              <Text style={adminStyles.muted} testID="seller-no-store">Toko baru hanya dibuka oleh Super Admin Pusat Grosir Sidoarjo.</Text>
             </Card>
           ) : (
             <Card>
@@ -116,7 +114,6 @@ export default function SellerHome() {
                 </View>
               ) : null}
               {store.note ? <Text style={adminStyles.muted}>Catatan admin: {store.note}</Text> : null}
-              {store.status === "rejected" ? <Text style={adminStyles.muted}>Perbaiki data toko lalu simpan untuk mengajukan ulang.</Text> : null}
               {store.status === "active" ? (
                 <PrimaryButton label="Lihat Halaman Toko" variant="outline" onPress={() => router.push(`/shop/${store.store_id}` as any)} />
               ) : null}

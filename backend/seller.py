@@ -44,9 +44,16 @@ class StoreIn(BaseModel):
     pickup_hours: str = Field(default="", max_length=80)
 
 
-class StoreStatusIn(BaseModel):
-    status: str = Field(pattern="^(active|rejected|suspended)$")
-    note: str = Field(default="", max_length=200)
+class AdminStoreIn(BaseModel):
+    """Super Admin opens a new store together with its branch-admin account (store is active at once)."""
+    name: str = Field(min_length=3, max_length=40)
+    city: str = Field(min_length=2, max_length=60)
+    address: str = Field(default="", max_length=300)
+    phone: str = Field(default="", max_length=20)
+    pickup_hours: str = Field(default="", max_length=80)
+    admin_name: str = Field(min_length=2, max_length=60)
+    admin_email: str = Field(min_length=5, max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    admin_password: str = Field(min_length=8, max_length=100)
 
 
 class StockIn(BaseModel):
@@ -180,7 +187,7 @@ async def seed_branches(db, hash_pw) -> None:
 
 
 def register(api, db, get_current_user, require_admin, product_out_for_user, notify_user, log_activity,
-             release_voucher, order_out):
+             release_voucher, order_out, hash_pw):
 
     async def my_store(user: dict) -> Optional[dict]:
         return await db.stores.find_one({"owner_id": user["user_id"]}, {"_id": 0})
@@ -198,19 +205,8 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
         return store_out(s) if s else None
 
     @api.post("/stores")
-    async def open_store(body: StoreIn, user=Depends(get_current_user)):
-        if await my_store(user):
-            raise HTTPException(status_code=400, detail="Anda sudah punya toko")
-        if await db.stores.find_one({"name_lower": body.name.strip().lower()}):
-            raise HTTPException(status_code=400, detail="Nama toko sudah dipakai")
-        doc = {**body.model_dump(), "name": body.name.strip(), "name_lower": body.name.strip().lower(),
-               "store_id": f"st_{uuid.uuid4().hex[:10]}", "owner_id": user["user_id"], "status": "pending", "note": "",
-               "created_at": _now()}
-        await db.stores.insert_one({**doc})
-        await log_activity(user["user_id"], "store", f"Mengajukan toko '{doc['name']}'")
-        await notify_user(user["user_id"], "security", "Pengajuan toko diterima",
-                          f"Toko '{doc['name']}' sedang diverifikasi admin.", "/seller")
-        return store_out(doc)
+    async def open_store(_body: StoreIn, _user=Depends(get_current_user)):
+        raise HTTPException(status_code=403, detail="Pembukaan toko baru hanya dilakukan oleh Super Admin")
 
     @api.put("/me/store")
     async def edit_store(body: StoreIn, user=Depends(get_current_user)):
@@ -221,8 +217,6 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
         if await db.stores.find_one({"name_lower": name.lower(), "store_id": {"$ne": s["store_id"]}}):
             raise HTTPException(status_code=400, detail="Nama toko sudah dipakai")
         upd = {**body.model_dump(), "name": name, "name_lower": name.lower()}
-        if s["status"] == "rejected":
-            upd["status"] = "pending"  # re-submit after rejection
         res = await db.stores.find_one_and_update({"store_id": s["store_id"]}, {"$set": upd}, projection={"_id": 0},
                                                   return_document=ReturnDocument.AFTER)
         if name != s["name"]:
@@ -547,26 +541,22 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
         out["product_count"] = await db.products.count_documents({"store_id": store_id})
         return out
 
-    # ---------------- admin verification ----------------
-    @api.get("/admin/stores")
-    async def admin_stores(status: Optional[str] = None, _=Depends(require_admin)):
-        q = {"status": status} if status else {}
-        docs = await db.stores.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
-        owners = {u["user_id"]: u for u in await db.users.find({"user_id": {"$in": [d["owner_id"] for d in docs]}},
-                                                              {"user_id": 1, "name": 1, "email": 1}).to_list(500)}
-        return [{**store_out(d), "owner_name": owners.get(d["owner_id"], {}).get("name"),
-                 "owner_email": owners.get(d["owner_id"], {}).get("email")} for d in docs]
-
-    @api.put("/admin/stores/{store_id}/status")
-    async def admin_store_status(store_id: str, body: StoreStatusIn, _=Depends(require_admin)):
-        if store_id == PGS_STORE_ID:
-            raise HTTPException(status_code=400, detail="Toko resmi PGS tidak bisa diubah")
-        s = await db.stores.find_one_and_update({"store_id": store_id}, {"$set": {"status": body.status, "note": body.note}},
-                                                projection={"_id": 0}, return_document=ReturnDocument.AFTER)
-        if not s:
-            raise HTTPException(status_code=404, detail="Toko tidak ditemukan")
-        msg = {"active": ("Toko Anda disetujui", f"Selamat! Toko '{s['name']}' sudah aktif. Mulai tambah produk."),
-               "rejected": ("Pengajuan toko ditolak", f"Toko '{s['name']}' ditolak. {body.note}".strip()),
-               "suspended": ("Toko dinonaktifkan", f"Toko '{s['name']}' dinonaktifkan admin. {body.note}".strip())}[body.status]
-        await notify_user(s["owner_id"], "security", msg[0], msg[1], "/seller")
-        return store_out(s)
+    # ---------------- Super Admin opens a store ----------------
+    @api.post("/admin/stores")
+    async def admin_open_store(body: AdminStoreIn, admin=Depends(require_admin)):
+        name, email = body.name.strip(), body.admin_email.strip().lower()
+        if await db.stores.find_one({"name_lower": name.lower()}):
+            raise HTTPException(status_code=400, detail="Nama toko sudah dipakai")
+        if await db.users.find_one({"email": email}):
+            raise HTTPException(status_code=400, detail="Email admin toko sudah terdaftar, pakai email lain")
+        u = {"user_id": f"user_{uuid.uuid4().hex[:12]}", "email": email, "name": body.admin_name.strip(),
+             "password_hash": hash_pw(body.admin_password), "role": "store_admin", "customer_type": "langsung",
+             "email_verified": True, "created_at": _now()}
+        await db.users.insert_one({**u})
+        doc = {"store_id": f"st_{uuid.uuid4().hex[:10]}", "owner_id": u["user_id"], "name": name, "name_lower": name.lower(),
+               "description": "", "city": body.city.strip(), "address": body.address.strip(), "phone": body.phone.strip(),
+               "pickup_hours": body.pickup_hours.strip(), "logo": "", "status": "active", "note": "",
+               "couriers": DEFAULT_COURIERS, "created_at": _now()}
+        await db.stores.insert_one({**doc})
+        await log_activity(admin["user_id"], "store", f"Membuka toko '{name}' (admin: {email})")
+        return {**store_out(doc), "owner_email": email}

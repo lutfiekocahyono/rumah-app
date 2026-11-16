@@ -235,7 +235,6 @@ export const api = {
 
   // seller
   myStore: () => req<Store | null>("/me/store"),
-  openStore: (s: StoreInput) => req<Store>("/stores", { method: "POST", body: JSON.stringify(s) }),
   editStore: (s: StoreInput) => req<Store>("/me/store", { method: "PUT", body: JSON.stringify(s) }),
   storePage: (id: string) => req<Store>(`/stores/${id}`),
   shopPage: (id: string) => req<ShopPage>(`/stores/${id}/page`),
@@ -328,9 +327,8 @@ export const api = {
   accurateSendInvoice: (order_id: string) => req<AccurateInvoice>(`/admin/accurate/invoice/${order_id}`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   pickupLookup: (code: string) => req<Order>("/seller/pickup/lookup", { method: "POST", body: JSON.stringify({ code }) }),
   pickupComplete: (code: string) => req<Order>("/seller/pickup/complete", { method: "POST", body: JSON.stringify({ code }) }),
-  adminStores: (status?: string) => req<Store[]>(`/admin/stores${status ? `?status=${status}` : ""}`),
-  adminSetStoreStatus: (id: string, status: "active" | "rejected" | "suspended", note = "") =>
-    req<Store>(`/admin/stores/${id}/status`, { method: "PUT", body: JSON.stringify({ status, note }) }),
+  adminOpenStore: (b: { name: string; city: string; address: string; phone: string; pickup_hours: string; admin_name: string; admin_email: string; admin_password: string }) =>
+    req<Store & { owner_email: string }>("/admin/stores", { method: "POST", body: JSON.stringify(b) }),
 
   // branches, couriers, store orders, reports
   officialStores: () => req<Store[]>("/official-stores"),

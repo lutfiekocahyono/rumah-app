@@ -295,3 +295,6 @@ Iteration 2: import all data from pusatgrosirsidoarjo.com; tiered pricing (pembe
 
 ## Chat bubbles (Jun 2026)
 - app/chat/[id].tsx (shared by buyer, Seller Center, admin): mine right orange/white text; theirs left light grey (colors.border)/dark text; product card + time follow side colours; white background.
+
+## Store opening Super Admin only (Jun 2026)
+- POST /api/stores -> 403. POST /api/admin/stores (require_admin) creates store_admin user + active store. Verifikasi Toko screen + GET/PUT /admin/stores(status) removed. Akun: buyers have no store item; store_admin 'Kelola Toko'; Admin home 'Buka Toko' -> /admin/new-store. Legacy buyer-owned store acct1@pgs.id 'Toko Satu' + TEST stores remain in preview DB.

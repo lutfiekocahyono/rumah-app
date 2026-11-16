@@ -1477,7 +1477,7 @@ home_feed.register(api, db, get_current_user=get_current_user, require_admin=req
                    get_optional_user=get_optional_user, visible=_visible, apply_stock=_apply_stock, product_out=_product_out,
                    all_branches=ALL_BRANCHES)
 seller.register(api, db, get_current_user, require_admin, _product_out_for_user, ACCT["notify_user"], ACCT["log_activity"],
-                _release_voucher, _order_out)
+                _release_voucher, _order_out, _hash)
 
 support.register(api, db, get_current_user, require_admin, ACCT["notify_user"], ACCT["log_activity"])
 

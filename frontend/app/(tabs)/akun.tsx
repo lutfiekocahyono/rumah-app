@@ -30,7 +30,6 @@ export default function Akun() {
             { icon: "receipt-outline", label: "Pesanan Masuk", to: "/admin/orders" },
             { icon: "people-outline", label: "Kategori Pelanggan", to: "/admin/customers" },
             { icon: "cube-outline", label: "Harga Grosir per Produk", to: "/admin/products" },
-            { icon: "storefront-outline", label: "Verifikasi Toko", to: "/admin/stores" },
             { icon: "alert-circle-outline", label: "Komplain & Refund", to: "/complaint?scope=admin" },
           ],
         }]
@@ -62,7 +61,10 @@ export default function Akun() {
     {
       title: "Toko",
       items: [
-        { icon: "storefront-outline", label: user?.role === "admin" ? "Toko PGS Sidoarjo" : user?.role === "store_admin" ? "Kelola Toko" : "Toko Saya / Buka Toko", to: user?.role === "admin" ? "/shop/pgs-official" : "/seller", badge: user?.role === "admin" ? 0 : unread.store },
+        // buyers have no store entry: only Super Admin opens stores (Admin Panel > Buka Toko)
+        ...(user?.role === "admin" || user?.role === "store_admin"
+          ? [{ icon: "storefront-outline", label: user.role === "admin" ? "Toko PGS Sidoarjo" : "Kelola Toko", to: user.role === "admin" ? "/shop/pgs-official" : "/seller", badge: user.role === "admin" ? 0 : unread.store }]
+          : []),
         { icon: "location-outline", label: "Alamat & Kontak Toko", to: "/store" },
       ],
     },
