@@ -292,3 +292,6 @@ Iteration 2: import all data from pusatgrosirsidoarjo.com; tiered pricing (pembe
 
 ## Website URL for QR (Jun 2026)
 - app_settings {_id:'website', url}; GET/PUT /api/admin/website-url (Super Admin, https://domain only). /api/stores/{id}/qr uses it as origin when set, else app address. UI: Tampilan Toko > Kode QR (Super Admin only, testID sa-website). Currently EMPTY.
+
+## Chat bubbles (Jun 2026)
+- app/chat/[id].tsx (shared by buyer, Seller Center, admin): mine right orange/white text; theirs left light grey (colors.border)/dark text; product card + time follow side colours; white background.

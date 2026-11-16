@@ -88,17 +88,17 @@ export default function ChatThreadScreen() {
               return (
                 <View style={[styles.bubble, mine ? styles.mine : styles.theirs]} testID={`chat-msg-${m.msg_id}`}>
                   {m.product ? (
-                    <Pressable testID="chat-product-card" style={styles.card} onPress={() => router.push(`/product/${m.product!.product_id}` as any)}>
+                    <Pressable testID="chat-product-card" style={[styles.card, mine ? styles.cardMine : styles.cardTheirs]} onPress={() => router.push(`/product/${m.product!.product_id}` as any)}>
                       {m.product.image ? <Image source={{ uri: m.product.image }} style={styles.cardImg} /> : <View style={[styles.cardImg, { backgroundColor: colors.surfaceTertiary }]} />}
                       <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={styles.cardName} numberOfLines={3} testID="chat-product-name">{m.product.name}</Text>
-                        <Text style={styles.cardPrice}>{formatIDR(m.product.price)}</Text>
-                        {m.product.sku ? <Text style={styles.time}>SKU {m.product.sku}</Text> : null}
+                        <Text style={[styles.cardName, mine && styles.onMine]} numberOfLines={3} testID="chat-product-name">{m.product.name}</Text>
+                        <Text style={[styles.cardPrice, mine && styles.onMine]}>{formatIDR(m.product.price)}</Text>
+                        {m.product.sku ? <Text style={[styles.sku, mine && styles.onMineSoft]}>SKU {m.product.sku}</Text> : null}
                       </View>
                     </Pressable>
                   ) : null}
-                  <Text style={[styles.msg, mine && { color: colors.onBrandPrimary }]}>{m.text}</Text>
-                  <Text style={[styles.time, mine && { color: colors.onBrandPrimary, opacity: 0.8 }]}>{fmtDate(m.created_at)}</Text>
+                  <Text style={[styles.msg, mine && styles.onMine]}>{m.text}</Text>
+                  <Text style={[styles.time, mine ? styles.onMineSoft : styles.timeTheirs]} testID={`chat-time-${m.msg_id}`}>{fmtDate(m.created_at)}</Text>
                 </View>
               );
             }}
@@ -127,14 +127,21 @@ export default function ChatThreadScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.surfaceSecondary },
+  root: { flex: 1, backgroundColor: colors.surface },
   info: { textAlign: "center", fontSize: 12, color: colors.muted, marginBottom: spacing.md },
   bubble: { maxWidth: "80%", borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: 2 },
+  // my messages: right, PGS orange with white text; the other side: left, light grey with dark text
   mine: { alignSelf: "flex-end", backgroundColor: colors.brandPrimary, borderBottomRightRadius: 4 },
-  theirs: { alignSelf: "flex-start", backgroundColor: colors.surface, borderBottomLeftRadius: 4, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  theirs: { alignSelf: "flex-start", backgroundColor: colors.border, borderBottomLeftRadius: 4 },
   msg: { fontSize: fontSize.base, color: colors.onSurface },
-  time: { fontSize: 10, color: colors.muted, alignSelf: "flex-end" },
-  card: { flexDirection: "row", gap: spacing.sm, padding: spacing.sm, borderRadius: radius.sm, backgroundColor: colors.surface, marginBottom: 4, minWidth: 220 },
+  onMine: { color: colors.onBrandPrimary },
+  onMineSoft: { color: colors.onBrandPrimary, opacity: 0.85 },
+  time: { fontSize: 10, alignSelf: "flex-end" },
+  timeTheirs: { color: colors.onSurfaceTertiary },
+  sku: { fontSize: 10, color: colors.onSurfaceTertiary },
+  card: { flexDirection: "row", gap: spacing.sm, padding: spacing.sm, borderRadius: radius.sm, marginBottom: 4, minWidth: 220 },
+  cardMine: { backgroundColor: "rgba(255,255,255,0.18)" },
+  cardTheirs: { backgroundColor: colors.surface },
   cardImg: { width: 56, height: 56, borderRadius: radius.sm },
   cardName: { fontSize: 13, fontWeight: "600", color: colors.onSurface },
   cardPrice: { fontSize: 13, fontWeight: "700", color: colors.brandPrimary },
