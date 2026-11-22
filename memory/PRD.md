@@ -302,3 +302,4 @@ Iteration 2: import all data from pusatgrosirsidoarjo.com; tiered pricing (pembe
 ## Daftar Toko + Peta Cabang (Jun 2026)
 - GET /api/admin/stores (list, owner, product_count, locked, deletable), PUT /api/admin/stores/{id}/status (active|suspended; pgs-official locked), DELETE /api/admin/stores/{id}?confirm=<name> (non-official only; deletes products, store_stock, cart items, store_admin owner; orders kept). UI app/admin/stores.tsx, Admin home 'Daftar Toko'.
 - Availability rows now include lat/lng/pin_exact; BranchesMap (src/components/branches-map.tsx) on product 'Ketersediaan di toko'.
+- Availability rows: 'Petunjuk arah ke toko' link per branch (pd-branch-directions-<id>) only when pin_exact; shared src/utils/directions.ts (also used by shop page).

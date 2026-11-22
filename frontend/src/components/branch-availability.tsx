@@ -7,6 +7,7 @@ import { api, type BranchSuggest } from "@/src/api";
 import { useAuth } from "@/src/auth-context";
 import { useStore } from "@/src/store-context";
 import { BranchesMap } from "@/src/components/branches-map";
+import { openDirections } from "@/src/utils/directions";
 
 export type BuyerArea = { area: string; pin: { lat: number; lng: number } | null };
 /** The buyer's place for "nearest branch": default saved address pin (most precise), its area, else its city. */
@@ -61,6 +62,12 @@ export function BranchAvailability({ productId, onSwitched }: { productId: strin
               <Text style={styles.sub}>
                 {s.distance_km != null ? (s.distance_km < 10 ? "Di dekat Anda · " : `±${s.distance_km} km · `) : ""}<Text style={{ color: n > 0 ? colors.success : colors.error, fontWeight: "600" }}>{stockText(n)}</Text>
               </Text>
+              {s.pin_exact && s.lat != null && s.lng != null ? (
+                <Pressable testID={`pd-branch-directions-${s.store_id}`} hitSlop={8} style={styles.dir} onPress={() => openDirections(s.lat!, s.lng!, s.name)}>
+                  <Icon name="navigate-outline" size={13} color={colors.brandPrimary} />
+                  <Text style={styles.dirText}>Petunjuk arah ke toko</Text>
+                </Pressable>
+              ) : null}
             </View>
             {here ? <Text style={styles.here}>Toko Anda</Text> : n > 0 ? (
               <Pressable testID={`pd-branch-switch-${s.store_id}`} style={styles.btn} onPress={async () => { await choose(s.store_id); onSwitched(); }}>
@@ -82,6 +89,8 @@ const styles = StyleSheet.create({
   nameRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   name: { fontSize: fontSize.sm, fontWeight: "600", color: colors.onSurface, flexShrink: 1 },
   sub: { fontSize: 12, color: colors.muted },
+  dir: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start", paddingVertical: 4 },
+  dirText: { fontSize: 12, color: colors.brandPrimary, fontWeight: "600" },
   badge: { backgroundColor: colors.brandTertiary, borderRadius: radius.sm, paddingHorizontal: 6, paddingVertical: 1 },
   badgeText: { fontSize: 10, fontWeight: "700", color: colors.brandPrimary },
   here: { fontSize: 12, color: colors.brandPrimary, fontWeight: "600" },

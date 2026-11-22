@@ -10,6 +10,7 @@ import { api, imgUrl, type Product, type ShopPage as Shop } from "@/src/api";
 import { ScreenHeader } from "@/src/components/screen-header";
 import { ProductCard } from "@/src/components/product-card";
 import { adminStyles } from "@/src/components/admin-form";
+import { openDirections } from "@/src/utils/directions";
 import { FilterSheet, NO_FILTERS, activeCount, toQuery, type SearchFilters } from "@/src/components/search-filters";
 import { useStore } from "@/src/store-context";
 import { HomeFeedSections } from "@/src/components/home-feed";
@@ -22,12 +23,6 @@ const SORTS = [
 const { width: screenW } = Dimensions.get("window");
 const GAP = spacing.md;
 const CARD_W = (Math.min(screenW, 600) - spacing.lg * 2 - GAP) / 2;
-/** Route to the store in the phone's maps app (Apple Maps on iPhone, Google Maps elsewhere). */
-const openDirections = (lat: number, lng: number, name: string) => {
-  const google = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
-  const url = Platform.OS === "ios" ? `http://maps.apple.com/?daddr=${lat},${lng}&q=${encodeURIComponent(name)}&dirflg=d` : google;
-  Linking.openURL(url).catch(() => Linking.openURL(google));
-};
 const wa = (p: string) => { const d = p.replace(/\D/g, ""); return d.startsWith("0") ? `62${d.slice(1)}` : d; };
 
 function InfoRow({ icon, text, testID }: { icon: string; text: string; testID: string }) {
