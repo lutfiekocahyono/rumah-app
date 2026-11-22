@@ -1,0 +1,52 @@
+{
+  "summary": "Retest of the iteration_80 fixes (Biteship TEST MODE). All 4 fixes work. Backend: test_payment_callbacks_biteship.py and test_iter80_biteship.py pass 20/20 (-n 0). New test_iter81_cancel_shipment.py passes 5/5: seller cancel and admin cancel set shipment status 'cancelled' (label 'Pengiriman dibatalkan'), with 'cancelled' as the last history entry. The simulation stays stopped after backdating booked_at by 25 min, and the order stays cancelled. A repeated admin cancel adds no second 'cancelled' entry. Rebooking a cancelled order returns 400. Cancelling a paid order that was never booked is OK. The seller cannot cancel after the parcel is picked up (400). iter80_rebook_race_probe.py: 10 parallel rebooks gave one booking (1x200, 9x400). Saldo is refunded on cancel and stock is restocked. Frontend (375x667, geolocation granted): the full UI payment flow works. Steps: new customer with a saved pinned address, add pgs-9955 to cart, checkout lists pickup plus 8 bs:* couriers, pick co-courier-bs:jne:reg, pay fully with saldo, land on /order/<id>. The order shows 'Diproses' (history paid then processing) and the ShipmentCard shows 'Pesanan kurir dikonfirmasi' with the TEST resi. After backdating 7 min, the ShipmentCard shows 'Paket diambil kurir', and the refresh button (140x44) works without navigating away. A paid order that is not booked shows 'Kurir sedang dipesan… ketuk Perbarui status.' with shipment-refresh. After an admin books it, tapping refresh shows the resi. A cancelled order that was never booked shows 'Pesanan dibatalkan, kurir tidak dipesan.' with no button. Regression: pickup + COD checkout works and shows no ShipmentCard. Minor issues remain (see below).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "biteship.book() vs seller/admin cancel", "issue": "Race in live mode. If a store or admin cancels while book() holds the lock and the Biteship POST is still running, cancel_hook returns early because biteship.order_id is not set yet. book() then calls _push(..., 'processing'), which updates the order with no status filter. Result: the cancelled order goes back to 'processing' and a real courier is booked. Fix: after a successful booking, run the update with filter {status: 'paid'}. If that update matches nothing, call the Biteship cancel API."},
+      {"endpoint": "POST /api/payments/midtrans/notification, /api/payments/xendit/callback", "issue": "The status check and the update are separate steps: find, then update_one with no {status: 'pending'} filter. Use a filtered update for atomicity. Also, a late 'settlement' on an order that already expired or was cancelled is ignored silently: the buyer paid but the order stays expired. Consider logging it or flagging it for a refund."},
+      {"endpoint": "PUT /api/admin/orders/{id}/status", "issue": "Admin has no transition validation, so it can cancel shipped or completed orders. In test mode this marks a picked or on-the-way shipment 'cancelled'. In live mode Biteship will reject it. This is a pre-existing behaviour."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ShipmentCard on seller/admin order detail", "issue": "After the store taps so-cancel and confirms, the order status shows 'Dibatalkan' but the ShipmentCard still shows 'Pesanan kurir dikonfirmasi'. The card keeps its own sh state and only reloads when order_id changes. The correct 'Pengiriman dibatalkan' appears only after a reload or a refresh tap. Fix: reload when order.status or order.biteship changes, e.g. useEffect deps [order.order_id, order.status].", "testID": "shipment-card", "priority": "LOW"},
+      {"component": "Buyer order detail header vs ShipmentCard", "issue": "When shipment-refresh moves the shipment to booked or picked, the order header and timeline are not refetched. The page still shows 'Dibayar' and 'No. resi: belum ada' while the card shows the resi. Fix: pass an onChange callback so the parent refetches the order.", "testID": "shipment-refresh", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Stuck booking recovery", "issue": "'Pesan kurir sekarang' (shipment-book) is shown only when sh.error is set. If BS_BOOK never runs, e.g. the server restarted during the saldo background task, the order stays 'paid' with no error. The UI then gives buyer, store and admin no way to book: shipment-refresh only GETs. Fix: show shipment-book to canBook users when the order is paid, not booked, and status_history is older than about 3 min, or add a periodic sweeper.", "affected_testIDs": ["shipment-book", "shipment-refresh"]}
+    ],
+    "design_issues": [
+      {"screen": "seller/order/[id]", "issues": ["For Biteship orders in 'processing', the manual 'Nomor resi' field and the 'Kirim Pesanan' button (so-resi/so-ship) still show. A store can mark the order shipped with a different resi while the Biteship booking keeps running. Consider hiding them when courier.source == 'biteship' and a booking exists."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iter81_cancel_shipment.py",
+    "/app/backend/tests/test_payment_callbacks_biteship.py",
+    "/app/backend/tests/test_iter80_biteship.py",
+    "/app/backend/tests/iter80_rebook_race_probe.py",
+    "/app/backend/tests/ui_iter81_helper.py",
+    "/app/test_reports/pytest/iter81_cancel.xml"
+  ],
+  "action_items": [
+    "(LOW-MED) biteship.book(): make the post-booking update conditional on status 'paid'. If the order was cancelled meanwhile, cancel the Biteship booking. This prevents a cancelled order from going back to processing.",
+    "(LOW) Callbacks: use an atomic update_one({order_id, status: 'pending'}, ...). Log or flag late paid callbacks on expired or cancelled orders.",
+    "(LOW) ShipmentCard: reload when order.status or order.biteship changes, so the card is not stale after a store or admin cancel. Let the parent refetch the order after a refresh.",
+    "(LOW) Recovery path for a paid Biteship order that is not booked and has no error: show shipment-book to the store or admin after the lock goes stale, or add a sweeper.",
+    "(LOW) Seller detail: hide manual resi and 'Kirim Pesanan' for Biteship-booked orders."
+  ],
+  "critical_code_review_comments": [
+    "Callbacks only change 'pending' orders, as required. Repeated, late and out-of-order notifications leave processing orders unchanged (verified in-process).",
+    "The booking lock is time-based (LOCK_STALE 3 min) and released only on error. rebook no longer unsets it. The concurrent probe booked once.",
+    "cancel(): test mode marks the shipment cancelled, and refresh() treats 'cancelled' as FINAL, so the simulation stops. Live mode calls POST /v1/orders/{id}/cancel and stores an error text if that fails.",
+    "server.py is 1659 lines (over the 700-line guideline). Splitting the payments and admin routes is recommended."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter81_cancel_shipment.py", "/app/backend/tests/ui_iter81_helper.py"],
+  "success_rate": {"backend": "100% (26/26 incl. race probe)", "frontend": "100% of requested flows (2 minor stale-state UI issues)"},
+  "seed_data_creation": "None kept. Created TEST users test_bs_* and test_ui81_* with orders. All removed by id. pgs-9955 stock is back to 213 (the value before testing).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with -n 0. test_iter81_cancel_shipment.py teardown skips the stock give-back for orders the app already restocked (cancelled). UI: python tests/ui_iter81_helper.py create|clean. A has a pin and 5M saldo with an empty cart. B has a paid-not-booked order and a cancelled-not-booked order, both made by editing Mongo directly, so B's status_history still has an extra 'Diproses' entry from that setup. Set localStorage 'pgs_auth_token' and grant geolocation. Get tokens with curl. The page fetch() with an admin token works to trigger /shipment/book from the browser.",
+  "rca_of_issue": ""
+}
