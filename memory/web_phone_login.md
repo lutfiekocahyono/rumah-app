@@ -23,3 +23,7 @@ Semua permintaan memakai header `X-Guest-Id: <id tamu>` (agar keranjang & wishli
 - Halaman Masuk: tombol "Masuk dengan No HP (OTP WhatsApp)".
 - Langkah: Nomor HP (+62) → "Kirim Kode OTP" → 6 digit kode + "Kirim ulang kode dalam 60 detik" → (bila nomor baru) Nama → "Buat Akun & Masuk".
 - Akun dari nomor HP punya `user.has_email = false` (email otomatis `<user_id>@hp.pusatgrosirsidoarjo.com`, tidak pernah dikirimi email). Di halaman Akun tampilkan nomor HP, bukan email; sembunyikan kartu verifikasi email di Profil dan bagian "Email" di Pengaturan.
+
+# Perubahan menu: "Buka Toko"
+- Hapus item "Buka Toko" dari Admin Panel.
+- Tambahkan "Buka Toko" (ikon add-circle) sebagai item PERTAMA di bagian "Toko" halaman Akun, hanya untuk role `admin` (Super Admin). Tautan ke halaman Buka Toko (POST /api/admin/stores, tidak berubah).
