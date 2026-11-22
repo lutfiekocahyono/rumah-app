@@ -309,3 +309,5 @@ Iteration 2: import all data from pusatgrosirsidoarjo.com; tiered pricing (pembe
 - Fixes after iter79: delete branch also pulls cart lines with that store_id, price_history & branch_copy docs; to_list(10)->100 for branch queries; Daftar Toko product_count for branches = store_stock priced rows; store-context falls back to pgs-official if saved branch no longer listed. Test branch pgs-mojokerto deleted.
 - Known stale tests (pre-existing, not regressions): test_iter57 own-products (endpoint removed earlier), test_pgs_iter5 COD/shipping/store_name assumptions (rules changed in later iterations).
 - Buka Toko form: LocationPicker (testID ns-pin); pin REQUIRED for cabang resmi (backend 400 'Pasang pin lokasi cabang di peta dulu'), optional for normal store; saved to stores.lat/lng.
+- Ketersediaan di toko now matches website: highlighted 'Toko terdekat dari lokasi Anda' box (pd-branch-nearest) with address; branch map removed (branches-map.tsx deleted); useBuyerArea falls back to phone GPS when the default address has no pin.
+- Tautan 'Petunjuk arah ke toko' selalu tampil di setiap cabang; cabang tanpa pin dibuka di peta berdasarkan alamat (Jun 2026)
