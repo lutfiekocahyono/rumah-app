@@ -8,8 +8,10 @@ import { api } from "@/src/api";
 import { useAuth } from "@/src/auth-context";
 import { ScreenHeader } from "@/src/components/screen-header";
 import { adminStyles, Card, Field, PrimaryButton, ToggleRow } from "@/src/components/admin-form";
+import { LocationPicker } from "@/src/components/location-picker";
 
-const EMPTY = { name: "", city: "", address: "", phone: "", pickup_hours: "", admin_name: "", admin_email: "", admin_password: "", branch: true };
+const EMPTY = { name: "", city: "", address: "", phone: "", pickup_hours: "", admin_name: "", admin_email: "", admin_password: "", branch: true,
+  lat: null as number | null, lng: null as number | null };
 
 /** Super Admin: buka toko baru sekaligus akun admin tokonya (toko langsung aktif). */
 export default function NewStore() {
@@ -21,18 +23,21 @@ export default function NewStore() {
   const [err, setErr] = useState("");
   const [done, setDone] = useState<{ name: string; store_id: string; email: string; official: boolean } | null>(null);
   const scroll = useRef<ScrollView>(null);
+  const [pinKey, setPinKey] = useState(0);
   const set = (p: Partial<typeof EMPTY>) => { setF((x) => ({ ...x, ...p })); setErr(""); };
 
   const save = async () => {
     if (f.name.trim().length < 3 || f.city.trim().length < 2) return setErr("Isi nama toko (min. 3 huruf) dan kota");
     if (f.admin_name.trim().length < 2 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.admin_email.trim())) return setErr("Isi nama dan email admin toko yang benar");
     if (f.admin_password.length < 8) return setErr("Kata sandi admin toko minimal 8 karakter");
+    if (f.branch && (f.lat == null || f.lng == null)) return setErr("Pasang pin lokasi cabang di peta dulu");
     setBusy(true);
     setDone(null);
     try {
       const s = await api.adminOpenStore(f);
       setDone({ name: s.name, store_id: s.store_id, email: s.owner_email, official: !!s.official });
       setF(EMPTY);
+      setPinKey((k) => k + 1); // fresh map for the next store
       scroll.current?.scrollTo({ y: 0, animated: true });
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
@@ -52,7 +57,7 @@ export default function NewStore() {
       <ScrollView ref={scroll} contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: insets.bottom + spacing["2xl"] }} keyboardShouldPersistTaps="handled">
         {done ? (
           <Card>
-            <Text style={adminStyles.ok} testID="new-store-done">{done.official ? "Cabang resmi" : "Toko"} "{done.name}" sudah aktif.</Text>
+            <Text style={adminStyles.ok} testID="new-store-done">{`${done.official ? "Cabang resmi" : "Toko"} "${done.name}" sudah aktif.`}</Text>
             {done.official ? <Text style={adminStyles.muted}>Langkah berikutnya: isi harga & stok cabang lewat Salin Harga ke Cabang atau Harga Cabang. Produk baru tampil di cabang ini setelah punya harga.</Text> : null}
             <Text style={adminStyles.muted}>Admin toko masuk dengan email {done.email} dan kata sandi yang Anda buat, lalu membuka Akun &gt; Kelola Toko.</Text>
             <PrimaryButton label="Lihat Halaman Toko" variant="outline" onPress={() => router.push(`/shop/${done.store_id}` as any)} />
@@ -64,11 +69,13 @@ export default function NewStore() {
               : "Toko biasa dengan produknya sendiri (tidak memakai katalog induk)."} />
         </Card>
         <Card>
-          <Text style={adminStyles.muted}>Toko langsung aktif. Logo, banner, dan pin lokasi (untuk peta, petunjuk arah, dan cabang terdekat) diatur admin toko di Seller Center &gt; Tampilan Toko.</Text>
+          <Text style={adminStyles.muted}>Toko langsung aktif. Logo dan banner diatur admin toko di Seller Center &gt; Tampilan Toko (pin juga bisa diubah di sana).</Text>
           <Field testID="ns-name" label="Nama toko" value={f.name} onChangeText={(t) => set({ name: t })} placeholder="Contoh: Mitra PGS Mojokerto" maxLength={40} />
           <Field testID="ns-city" label="Kota" value={f.city} onChangeText={(t) => set({ city: t })} maxLength={60} />
           <Field testID="ns-address" label="Alamat toko (opsional)" value={f.address} onChangeText={(t) => set({ address: t })} multiline maxLength={300} />
           <Field testID="ns-phone" label="No. HP / WhatsApp toko (opsional)" value={f.phone} onChangeText={(t) => set({ phone: t })} keyboardType="phone-pad" maxLength={20} />
+          <LocationPicker key={pinKey} testID="ns-pin" label="Pin lokasi toko (untuk peta, petunjuk arah & cabang terdekat)" required={f.branch}
+            value={f.lat != null && f.lng != null ? { lat: f.lat, lng: f.lng } : null} onChange={(p) => set(p)} />
           <Field testID="ns-hours" label="Jam ambil pesanan (opsional)" value={f.pickup_hours} onChangeText={(t) => set({ pickup_hours: t })} placeholder="Senin–Sabtu 08.00–16.00" maxLength={80} />
         </Card>
         <Card>

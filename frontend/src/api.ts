@@ -332,7 +332,7 @@ export const api = {
     req<Store>(`/admin/stores/${id}/status`, { method: "PUT", body: JSON.stringify({ status }) }),
   adminDeleteStore: (id: string, confirm: string) =>
     req<{ ok: boolean; products_deleted: number; owner_deleted: boolean }>(`/admin/stores/${id}?${qs({ confirm })}`, { method: "DELETE" }),
-  adminOpenStore: (b: { name: string; city: string; address: string; phone: string; pickup_hours: string; admin_name: string; admin_email: string; admin_password: string; branch: boolean }) =>
+  adminOpenStore: (b: { name: string; city: string; address: string; phone: string; pickup_hours: string; admin_name: string; admin_email: string; admin_password: string; branch: boolean; lat: number | null; lng: number | null }) =>
     req<Store & { owner_email: string }>("/admin/stores", { method: "POST", body: JSON.stringify(b) }),
 
   // branches, couriers, store orders, reports

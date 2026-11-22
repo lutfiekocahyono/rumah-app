@@ -98,6 +98,8 @@ class AdminStoreIn(BaseModel):
     admin_email: str = Field(min_length=5, max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     admin_password: str = Field(min_length=8, max_length=100)
     branch: bool = False  # True = official PGS branch: shares the master catalog, own prices & stock per branch
+    lat: Optional[float] = Field(default=None, ge=-90, le=90)  # store pin (required for an official branch)
+    lng: Optional[float] = Field(default=None, ge=-180, le=180)
 
 
 class StockIn(BaseModel):
@@ -589,6 +591,9 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
     @api.post("/admin/stores")
     async def admin_open_store(body: AdminStoreIn, admin=Depends(require_admin)):
         name, email = body.name.strip(), body.admin_email.strip().lower()
+        pinned = body.lat is not None and body.lng is not None
+        if body.branch and not pinned:
+            raise HTTPException(status_code=400, detail="Pasang pin lokasi cabang di peta dulu")
         if await db.stores.find_one({"name_lower": name.lower()}):
             raise HTTPException(status_code=400, detail="Nama toko sudah dipakai")
         if await db.users.find_one({"email": email}):
@@ -606,6 +611,7 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
         doc = {"store_id": store_id, "owner_id": u["user_id"], "name": name, "name_lower": name.lower(),
                "description": f"Toko resmi {name}" if body.branch else "", "city": body.city.strip(), "address": body.address.strip(), "phone": body.phone.strip(),
                "pickup_hours": body.pickup_hours.strip(), "logo": "", "status": "active", "note": "", "official": body.branch,
+               "lat": body.lat if pinned else None, "lng": body.lng if pinned else None,
                "couriers": DEFAULT_COURIERS, "created_at": _now()}
         await db.stores.insert_one({**doc})
         if body.branch:
