@@ -7,9 +7,9 @@ import { spacing } from "@/src/theme";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth-context";
 import { ScreenHeader } from "@/src/components/screen-header";
-import { adminStyles, Card, Field, PrimaryButton } from "@/src/components/admin-form";
+import { adminStyles, Card, Field, PrimaryButton, ToggleRow } from "@/src/components/admin-form";
 
-const EMPTY = { name: "", city: "", address: "", phone: "", pickup_hours: "", admin_name: "", admin_email: "", admin_password: "" };
+const EMPTY = { name: "", city: "", address: "", phone: "", pickup_hours: "", admin_name: "", admin_email: "", admin_password: "", branch: true };
 
 /** Super Admin: buka toko baru sekaligus akun admin tokonya (toko langsung aktif). */
 export default function NewStore() {
@@ -19,7 +19,7 @@ export default function NewStore() {
   const [f, setF] = useState(EMPTY);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [done, setDone] = useState<{ name: string; store_id: string; email: string } | null>(null);
+  const [done, setDone] = useState<{ name: string; store_id: string; email: string; official: boolean } | null>(null);
   const scroll = useRef<ScrollView>(null);
   const set = (p: Partial<typeof EMPTY>) => { setF((x) => ({ ...x, ...p })); setErr(""); };
 
@@ -31,7 +31,7 @@ export default function NewStore() {
     setDone(null);
     try {
       const s = await api.adminOpenStore(f);
-      setDone({ name: s.name, store_id: s.store_id, email: s.owner_email });
+      setDone({ name: s.name, store_id: s.store_id, email: s.owner_email, official: !!s.official });
       setF(EMPTY);
       scroll.current?.scrollTo({ y: 0, animated: true });
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
@@ -52,13 +52,19 @@ export default function NewStore() {
       <ScrollView ref={scroll} contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: insets.bottom + spacing["2xl"] }} keyboardShouldPersistTaps="handled">
         {done ? (
           <Card>
-            <Text style={adminStyles.ok} testID="new-store-done">Toko "{done.name}" sudah aktif.</Text>
+            <Text style={adminStyles.ok} testID="new-store-done">{done.official ? "Cabang resmi" : "Toko"} "{done.name}" sudah aktif.</Text>
+            {done.official ? <Text style={adminStyles.muted}>Langkah berikutnya: isi harga & stok cabang lewat Salin Harga ke Cabang atau Harga Cabang. Produk baru tampil di cabang ini setelah punya harga.</Text> : null}
             <Text style={adminStyles.muted}>Admin toko masuk dengan email {done.email} dan kata sandi yang Anda buat, lalu membuka Akun &gt; Kelola Toko.</Text>
             <PrimaryButton label="Lihat Halaman Toko" variant="outline" onPress={() => router.push(`/shop/${done.store_id}` as any)} />
           </Card>
         ) : null}
         <Card>
-          <Text style={adminStyles.muted}>Toko langsung aktif. Logo, banner, dan pin lokasi bisa diatur admin toko di Seller Center.</Text>
+          <ToggleRow testID="ns-branch" label="Jadikan cabang resmi PGS" value={f.branch} onChange={(v) => set({ branch: v })}
+            sub={f.branch ? "Memakai katalog induk PGS Sidoarjo. Harga & stok diatur sendiri lewat Harga Cabang / Salin Harga ke Cabang. Produk tampil setelah punya harga cabang."
+              : "Toko biasa dengan produknya sendiri (tidak memakai katalog induk)."} />
+        </Card>
+        <Card>
+          <Text style={adminStyles.muted}>Toko langsung aktif. Logo, banner, dan pin lokasi (untuk peta, petunjuk arah, dan cabang terdekat) diatur admin toko di Seller Center &gt; Tampilan Toko.</Text>
           <Field testID="ns-name" label="Nama toko" value={f.name} onChangeText={(t) => set({ name: t })} placeholder="Contoh: Mitra PGS Mojokerto" maxLength={40} />
           <Field testID="ns-city" label="Kota" value={f.city} onChangeText={(t) => set({ city: t })} maxLength={60} />
           <Field testID="ns-address" label="Alamat toko (opsional)" value={f.address} onChangeText={(t) => set({ address: t })} multiline maxLength={300} />

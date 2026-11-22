@@ -193,6 +193,7 @@ async def seed_data() -> None:
                                     "status": "active", "note": "", "created_at": datetime.now(timezone.utc)})
     await db.products.update_many({"store_id": {"$exists": False}}, {"$set": {"store_id": seller.PGS_STORE_ID, "store_name": "PGS Sidoarjo"}})
     await seller.seed_branches(db, _hash)
+    await seller.load_official(db)
     await db.orders.update_many({"store_id": {"$exists": False}}, {"$set": {"store_id": seller.PGS_STORE_ID, "store_name": "PGS Sidoarjo"}})
     await db.users.update_many({"email_verified": {"$exists": False}, "auth_provider": "google"}, {"$set": {"email_verified": True}})
     await db.users.update_many({"email": {"$in": ["demo@pgs.id", os.environ["ADMIN_EMAIL"]]}}, {"$set": {"email_verified": True}})
@@ -1524,6 +1525,7 @@ async def _startup():
     await payments.load_config(db)
     app.state.expire_task = asyncio.create_task(_expire_loop())
     app.state.digest_task = asyncio.create_task(_product_digest_loop())
+    app.state.official_task = asyncio.create_task(seller.official_sync_loop(db))
     try:
         await run_in_threadpool(storage.init_storage)
     except Exception:

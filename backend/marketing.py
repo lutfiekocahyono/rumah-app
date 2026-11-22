@@ -109,7 +109,7 @@ def _check_voucher_in(body: VoucherIn) -> dict:
 def register(api, db, *, require_admin, get_owner, get_optional_owner, get_optional_user, get_current_user,
              product_out, load_cart_detailed, broadcast_promo, apply_stock) -> None:
     import seller
-    branches = [s for s in seller.OFFICIAL_IDS if s != seller.PGS_STORE_ID]
+    branches = seller.BRANCH_IDS  # live: includes branches opened later
 
     # --- public ---
     @api.get("/banners", response_model=List[Banner])

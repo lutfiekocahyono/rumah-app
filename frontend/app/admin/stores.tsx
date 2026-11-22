@@ -100,7 +100,7 @@ function StoreRow({ s, onChanged }: { s: AdminStore; onChanged: () => Promise<vo
       {deleting ? (
         <View style={styles.danger}>
           <Text style={styles.dangerText}>
-            Hapus permanen: toko, {s.product_count} produknya, dan akun admin tokonya ikut terhapus. Riwayat pesanan lama tetap tersimpan. Tindakan ini tidak bisa dibatalkan.
+            Hapus permanen: toko, {s.product_count} produknya{s.official ? " (harga & stok cabang)" : ""}, dan akun admin tokonya ikut terhapus. Riwayat pesanan lama tetap tersimpan. Tindakan ini tidak bisa dibatalkan.
           </Text>
           <Field testID={`store-confirm-${s.store_id}`} label={`Ketik nama toko "${s.name}" untuk konfirmasi`} value={confirm} onChangeText={setConfirm} autoCapitalize="none" />
           <PrimaryButton testID={`store-delete-confirm-${s.store_id}`} label="Hapus Permanen" variant="danger" loading={busy}

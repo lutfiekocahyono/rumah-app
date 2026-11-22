@@ -1,4 +1,5 @@
 """Multi-vendor stores: open a store (admin verifies), seller product CRUD, public store page, admin verification."""
+import asyncio
 import logging
 import re
 import uuid
@@ -21,6 +22,44 @@ OFFICIAL = [
     {"store_id": "pgs-jember", "name": "Mitra PGS Jember", "city": "Jember", "email": "jember@pgs.id", "password": "Jember123!"},
 ]
 OFFICIAL_IDS = [o["store_id"] for o in OFFICIAL]
+SEEDED_IDS = tuple(OFFICIAL_IDS)  # the original three: never deletable
+
+
+class _LiveBranches:
+    """Always-current view of the branch ids (official stores except the Sidoarjo master)."""
+    def _ids(self):
+        return [s for s in OFFICIAL_IDS if s != PGS_STORE_ID]
+    def __iter__(self):
+        return iter(self._ids())
+    def __contains__(self, x):
+        return x in self._ids()
+    def __getitem__(self, i):
+        return self._ids()[i]
+    def __len__(self):
+        return len(self._ids())
+
+
+BRANCH_IDS = _LiveBranches()
+# OFFICIAL / OFFICIAL_IDS are extended IN PLACE with branches the Super Admin opens later (stores.official = True),
+# so every module that reads seller.OFFICIAL_IDS sees them.
+
+
+async def load_official(db) -> None:
+    """Sync the in-memory branch list with the database (startup + every minute, so all server copies agree)."""
+    docs = await db.stores.find({"official": True, "store_id": {"$nin": list(SEEDED_IDS)}},
+                                {"_id": 0, "store_id": 1, "name": 1, "city": 1}).sort("created_at", 1).to_list(100)
+    want = [d["store_id"] for d in docs]
+    OFFICIAL_IDS[len(SEEDED_IDS):] = want
+    OFFICIAL[len(SEEDED_IDS):] = [{"store_id": d["store_id"], "name": d["name"], "city": d.get("city", "")} for d in docs]
+
+
+async def official_sync_loop(db) -> None:
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await load_official(db)
+        except Exception:
+            pass
 DEFAULT_COURIERS = [
     {"code": "pickup", "name": "Ambil di toko", "cost": 0, "eta": "Hari ini", "active": True},
     {"code": "jne", "name": "JNE Reguler", "cost": 25000, "eta": "2-3 hari", "active": True},
@@ -58,6 +97,7 @@ class AdminStoreIn(BaseModel):
     admin_name: str = Field(min_length=2, max_length=60)
     admin_email: str = Field(min_length=5, max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     admin_password: str = Field(min_length=8, max_length=100)
+    branch: bool = False  # True = official PGS branch: shares the master catalog, own prices & stock per branch
 
 
 class StockIn(BaseModel):
@@ -530,7 +570,7 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
 
     @api.get("/official-stores")
     async def official_stores():
-        docs = await db.stores.find({"store_id": {"$in": OFFICIAL_IDS}, "status": "active"}, {"_id": 0}).to_list(10)
+        docs = await db.stores.find({"store_id": {"$in": OFFICIAL_IDS}, "status": "active"}, {"_id": 0}).to_list(100)
         order = {sid: i for i, sid in enumerate(OFFICIAL_IDS)}
         return [store_out(d) for d in sorted(docs, key=lambda d: order[d["store_id"]])]
 
@@ -557,12 +597,20 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
              "password_hash": hash_pw(body.admin_password), "role": "store_admin", "customer_type": "langsung",
              "email_verified": True, "created_at": _now()}
         await db.users.insert_one({**u})
-        doc = {"store_id": f"st_{uuid.uuid4().hex[:10]}", "owner_id": u["user_id"], "name": name, "name_lower": name.lower(),
-               "description": "", "city": body.city.strip(), "address": body.address.strip(), "phone": body.phone.strip(),
-               "pickup_hours": body.pickup_hours.strip(), "logo": "", "status": "active", "note": "",
+        store_id = f"st_{uuid.uuid4().hex[:10]}"
+        if body.branch:  # readable id like the existing branches: pgs-<kota>
+            base = "pgs-" + (re.sub(r"[^a-z0-9]+", "-", body.city.strip().lower()).strip("-") or "cabang")
+            store_id, n = base, 2
+            while await db.stores.find_one({"store_id": store_id}):
+                store_id, n = f"{base}-{n}", n + 1
+        doc = {"store_id": store_id, "owner_id": u["user_id"], "name": name, "name_lower": name.lower(),
+               "description": f"Toko resmi {name}" if body.branch else "", "city": body.city.strip(), "address": body.address.strip(), "phone": body.phone.strip(),
+               "pickup_hours": body.pickup_hours.strip(), "logo": "", "status": "active", "note": "", "official": body.branch,
                "couriers": DEFAULT_COURIERS, "created_at": _now()}
         await db.stores.insert_one({**doc})
-        await log_activity(admin["user_id"], "store", f"Membuka toko '{name}' (admin: {email})")
+        if body.branch:
+            await load_official(db)
+        await log_activity(admin["user_id"], "store", f"Membuka {'cabang resmi' if body.branch else 'toko'} '{name}' (admin: {email})")
         return {**store_out(doc), "owner_email": email}
 
     # ---------------- Super Admin: daftar toko, nonaktifkan / hapus ----------------
@@ -573,11 +621,14 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
                                                               {"_id": 0, "user_id": 1, "name": 1, "email": 1}).to_list(1000)}
         counts = {c["_id"]: c["n"] for c in await db.products.aggregate(
             [{"$match": {"store_id": {"$in": [d["store_id"] for d in docs]}}}, {"$group": {"_id": "$store_id", "n": {"$sum": 1}}}]).to_list(1000)}
+        # branches sell the master catalog: count the products that have a branch price
+        for sid in BRANCH_IDS:
+            counts[sid] = await db.store_stock.count_documents({"store_id": sid, "price": {"$gt": 0}})
         rank = {sid: i for i, sid in enumerate(OFFICIAL_IDS)}
         docs.sort(key=lambda d: (rank.get(d["store_id"], 99), d.get("name_lower", "")))
         return [{**store_out(d), "city": d.get("city", ""), "owner_name": owners.get(d["owner_id"], {}).get("name", ""),
                  "owner_email": owners.get(d["owner_id"], {}).get("email", ""), "product_count": counts.get(d["store_id"], 0),
-                 "locked": d["store_id"] == PGS_STORE_ID, "deletable": d["store_id"] not in OFFICIAL_IDS} for d in docs]
+                 "locked": d["store_id"] == PGS_STORE_ID, "deletable": d["store_id"] not in SEEDED_IDS} for d in docs]
 
     @api.put("/admin/stores/{store_id}/status")
     async def admin_store_status(store_id: str, body: StoreStatusIn, admin=Depends(require_admin)):
@@ -595,8 +646,8 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
     async def admin_delete_store(store_id: str, confirm: str = "", admin=Depends(require_admin)):
         """Delete a store with its products and its store-admin account (explicit Super Admin action; the exact store
         name must be typed as `confirm`). Past orders stay for the reports."""
-        if store_id in OFFICIAL_IDS:
-            raise HTTPException(status_code=400, detail="Cabang resmi PGS tidak bisa dihapus (hanya bisa dinonaktifkan)")
+        if store_id in SEEDED_IDS:
+            raise HTTPException(status_code=400, detail="Cabang resmi PGS Sidoarjo, Jombang, dan Jember tidak bisa dihapus (hanya bisa dinonaktifkan)")
         s = await db.stores.find_one({"store_id": store_id}, {"_id": 0})
         if not s:
             raise HTTPException(status_code=404, detail="Toko tidak ditemukan")
@@ -608,7 +659,14 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
         if pids:
             await db.carts.update_many({}, {"$pull": {"items": {"product_id": {"$in": pids}}}})
             await db.wishlists.update_many({}, {"$pull": {"items": {"$in": pids}}})
+        # cart lines bought from this store (branch carts use catalog products) and its price logs / copy previews
+        await db.carts.update_many({"items.store_id": store_id}, {"$pull": {"items": {"store_id": store_id}}})
+        await db.price_history.delete_many({"store_id": store_id})
+        await db.branch_copy.delete_many({"rules.store_id": store_id})
         await db.stores.delete_one({"store_id": store_id})
+        if store_id in OFFICIAL_IDS:  # a branch opened later: drop it from the branch list too
+            await db.home_sections.delete_many({"store_id": store_id})
+            await load_official(db)
         owner = await db.users.find_one({"user_id": s["owner_id"]}, {"_id": 0, "role": 1, "email": 1})
         owner_deleted = bool(owner and owner.get("role") == "store_admin")
         if owner_deleted:  # the store-admin account only existed for this store; a buyer account is kept

@@ -102,13 +102,13 @@ class BranchPriceIn(BaseModel):
 
 
 def register(api, db, get_current_user, seller):
-    branches = [s for s in seller.OFFICIAL_IDS if s != seller.PGS_STORE_ID]
+    branches = seller.BRANCH_IDS  # live: includes branches opened later
 
     async def branch_for(user: dict, store_id: Optional[str]) -> str:
         if user.get("role") == "admin":
             sid = store_id or branches[0]
             if sid not in branches:
-                raise HTTPException(status_code=400, detail="Harga cabang hanya untuk Mitra PGS Jombang / Jember")
+                raise HTTPException(status_code=400, detail="Harga cabang hanya untuk cabang mitra PGS")
             return sid
         s = await db.stores.find_one({"owner_id": user["user_id"], "status": "active"}, {"store_id": 1})
         if not s or s["store_id"] not in branches:

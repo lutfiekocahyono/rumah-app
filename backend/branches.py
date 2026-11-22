@@ -83,7 +83,7 @@ def register(api, db, get_owner, seller):
 
     async def suggest(area: str, product_ids: List[str], quantities: List[int], pin: Optional[tuple] = None) -> dict:
         stores = await db.stores.find({"store_id": {"$in": seller.OFFICIAL_IDS}, "status": "active"},
-                                      {"_id": 0, "store_id": 1, "name": 1, "city": 1, "address": 1, "pickup_hours": 1, "phone": 1, "lat": 1, "lng": 1}).to_list(10)
+                                      {"_id": 0, "store_id": 1, "name": 1, "city": 1, "address": 1, "pickup_hours": 1, "phone": 1, "lat": 1, "lng": 1}).to_list(100)
         prods = await db.products.find({"product_id": {"$in": product_ids}}, {"_id": 0, "product_id": 1, "store_id": 1, "stock": 1, "in_stock": 1}).to_list(100)
         need = {pid: (quantities[i] if i < len(quantities) else 1) for i, pid in enumerate(product_ids)}
         here = pin or locate(area)
@@ -106,7 +106,7 @@ def register(api, db, get_owner, seller):
         """Official branches sorted by distance from the buyer's GPS position."""
         if not (-90 <= lat <= 90 and -180 <= lng <= 180):
             raise HTTPException(status_code=400, detail="Koordinat tidak valid")
-        stores = await db.stores.find({"store_id": {"$in": seller.OFFICIAL_IDS}, "status": "active"}, {"_id": 0, "store_id": 1, "name": 1, "lat": 1, "lng": 1}).to_list(10)
+        stores = await db.stores.find({"store_id": {"$in": seller.OFFICIAL_IDS}, "status": "active"}, {"_id": 0, "store_id": 1, "name": 1, "lat": 1, "lng": 1}).to_list(100)
         rows = sorted(({"store_id": s["store_id"], "name": s["name"], "distance_km": round(_km((lat, lng), point(s)), 1)} for s in stores if point(s)),
                       key=lambda r: r["distance_km"])
         return {"nearest": rows[0] if rows else None, "stores": rows}

@@ -110,7 +110,7 @@ def register(api, db, require_admin, seller):
             if r.mode == "mix" and r.threshold <= 0:
                 raise HTTPException(status_code=400, detail="Isi ambang harga untuk aturan campuran")
             if r.store_id not in seller.OFFICIAL_IDS or r.store_id == seller.PGS_STORE_ID:
-                raise HTTPException(status_code=400, detail="Cabang tujuan hanya Mitra PGS Jombang / Jember")
+                raise HTTPException(status_code=400, detail="Cabang tujuan hanya cabang mitra PGS")
         if len({r.store_id for r in rules}) != len(rules):
             raise HTTPException(status_code=400, detail="Cabang tujuan dobel")
         return names

@@ -12,8 +12,8 @@ import { ScreenHeader } from "@/src/components/screen-header";
 import { adminStyles, Chips } from "@/src/components/admin-form";
 import { BranchBulkDialog, type BulkKind } from "@/src/components/branch-bulk-dialog";
 import { downloadAuthed } from "@/src/utils/download";
+import { useOfficialBranches } from "@/src/utils/branches";
 
-const BRANCHES = [{ id: "pgs-jombang", label: "Mitra PGS Jombang" }, { id: "pgs-jember", label: "Mitra PGS Jember" }];
 const TYPES = [{ id: "langsung", label: "Pembeli Langsung" }, { id: "pengecer", label: "Pengecer" }, { id: "reseller", label: "Reseller" }];
 type Tier = { min_qty: string; price: string };
 const digits = (t: string) => t.replace(/[^0-9]/g, "");
@@ -24,7 +24,8 @@ export default function BranchPrices() {
   const { user } = useAuth();
   const admin = user?.role === "admin";
   const params = useLocalSearchParams<{ q?: string; store?: string }>();
-  const [branch, setBranch] = useState(params.store === "pgs-jember" ? "pgs-jember" : "pgs-jombang");
+  const branches = (useOfficialBranches() ?? []).filter((s) => s.store_id !== "pgs-official").map((s) => ({ id: s.store_id, label: s.name }));
+  const [branch, setBranch] = useState(params.store && params.store !== "pgs-official" ? params.store : "pgs-jombang");
   const [q, setQ] = useState(params.q ?? "");
   const autoOpen = useRef(params.q ?? ""); // opened from Daftar Produk: edit that product right away
   const [items, setItems] = useState<BranchPriceItem[] | null>(null);
@@ -57,7 +58,7 @@ export default function BranchPrices() {
     <View style={[adminStyles.root, { paddingTop: insets.top }]} testID="branch-prices-screen">
       <ScreenHeader title="Harga Cabang" />
       <View style={{ paddingHorizontal: spacing.lg, gap: spacing.sm, paddingTop: spacing.sm }}>
-        {admin ? <Chips testID="bp-branch" options={BRANCHES} value={branch} onChange={setBranch} /> : null}
+        {admin ? <Chips testID="bp-branch" options={branches} value={branch} onChange={setBranch} /> : null}
         <Text style={adminStyles.muted} testID="bp-store">{storeName ? `${storeName}: ` : ""}harga di sini hanya berlaku untuk cabang ini. Harga PGS Sidoarjo & cabang lain tidak berubah.</Text>
         <View style={styles.search}>
           <Icon name="search" size={16} color={colors.muted} />

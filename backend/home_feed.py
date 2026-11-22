@@ -56,7 +56,7 @@ def register(api, db, *, get_current_user, require_admin, get_optional_owner, ge
 
     async def merged_pins(key: str, first: str) -> List[str]:
         """Pins of the buyer's branch first, then the other branches; duplicates removed."""
-        docs = {d["store_id"]: d for d in await db.home_sections.find({"store_id": {"$in": seller.OFFICIAL_IDS}}, {"_id": 0}).to_list(10)}
+        docs = {d["store_id"]: d for d in await db.home_sections.find({"store_id": {"$in": seller.OFFICIAL_IDS}}, {"_id": 0}).to_list(100)}
         out: List[str] = []
         for sid in [first] + [s for s in seller.OFFICIAL_IDS if s != first]:
             for pid in ((docs.get(sid) or {}).get(key) or {}).get("pinned", []):

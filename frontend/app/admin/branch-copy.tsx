@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -6,10 +6,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, fontSize, spacing, formatIDR } from "@/src/theme";
 import { api, type BranchCopyPreview, type BranchCopyRule } from "@/src/api";
 import { ScreenHeader } from "@/src/components/screen-header";
+import { useOfficialBranches } from "@/src/utils/branches";
 import { ConfirmDialog } from "@/src/components/confirm-dialog";
 import { adminStyles, Card, Chips, Field, PrimaryButton, ToggleRow } from "@/src/components/admin-form";
 
-const BRANCHES = [{ id: "pgs-jombang", name: "Mitra PGS Jombang", add: 2000, pct: 2, sub: 3 }, { id: "pgs-jember", name: "Mitra PGS Jember", add: 1000, pct: 1, sub: 5 }];
+// suggested starting rules for the original branches; branches opened later start at +0
+const DEFAULTS: Record<string, { add: number; pct: number; sub: number }> = { "pgs-jombang": { add: 2000, pct: 2, sub: 3 }, "pgs-jember": { add: 1000, pct: 1, sub: 5 } };
+const ruleOf = (id: string, name: string): R => {
+  const d = DEFAULTS[id] ?? { add: 0, pct: 0, sub: 0 };
+  return { store_id: id, name, mode: "rp", price_add: d.add, addText: String(d.add), price_pct: d.pct, pctText: String(d.pct),
+    stock_sub: d.sub, copy_price: true, copy_stock: false, overwrite_manual: false, threshold: 20000 };
+};
 const MODES = [{ id: "rp", label: "Rupiah" }, { id: "pct", label: "Persen" }, { id: "mix", label: "Campuran" }] as const;
 const num = (t: string) => Number(t.replace(/[^0-9]/g, "")) || 0;
 const pctOf = (t: string) => Math.max(-50, Math.min(100, Number(t.replace(",", ".").replace(/[^0-9.-]/g, "")) || 0)); // negative = cheaper than Sidoarjo
@@ -19,8 +26,11 @@ type R = BranchCopyRule & { name: string; pctText: string; addText: string };
 /** Super Admin: salin harga (Rp atau %) & stok PGS Sidoarjo ke cabang mitra; pratinjau → konfirmasi. Harga yang diubah admin cabang dilindungi. */
 export default function BranchCopy() {
   const insets = useSafeAreaInsets();
-  const [rules, setRules] = useState<R[]>(BRANCHES.map((b) => ({ store_id: b.id, name: b.name, mode: "rp", price_add: b.add, addText: String(b.add), price_pct: b.pct, pctText: String(b.pct),
-    stock_sub: b.sub, copy_price: true, copy_stock: false, overwrite_manual: false, threshold: 20000 })));
+  const branches = useOfficialBranches();
+  const [rules, setRules] = useState<R[]>([]);
+  useEffect(() => {
+    if (branches) setRules((cur) => branches.filter((b) => b.store_id !== "pgs-official").map((b) => cur.find((r) => r.store_id === b.store_id) ?? ruleOf(b.store_id, b.name)));
+  }, [branches]);
   const [pv, setPv] = useState<BranchCopyPreview | null>(null);
   const [busy, setBusy] = useState("");
   const [ask, setAsk] = useState(false);

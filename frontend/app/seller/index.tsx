@@ -11,6 +11,7 @@ import { useAuth } from "@/src/auth-context";
 import { ScreenHeader } from "@/src/components/screen-header";
 import { UnreadBadge, useChatUnread } from "@/src/components/unread-badge";
 import { adminStyles, Card, Field, PrimaryButton } from "@/src/components/admin-form";
+import { isBranch } from "@/src/utils/branches";
 
 const STATUS = {
   pending: { label: "Menunggu verifikasi admin", color: colors.warning, icon: "time-outline" },
@@ -134,7 +135,7 @@ export default function SellerHome() {
                 {[
                   { icon: "receipt-outline", label: "Pesanan", to: "/seller/orders" },
                   { icon: "cube-outline", label: "Stok", to: "/seller/stock" },
-                  ...(store?.store_id === "pgs-jombang" || store?.store_id === "pgs-jember" ? [{ icon: "cash-outline", label: "Harga Cabang", to: "/seller/branch-prices" }] : []),
+                  ...(isBranch(store) ? [{ icon: "cash-outline", label: "Harga Cabang", to: "/seller/branch-prices" }] : []),
                   { icon: "list-outline", label: "Kelola Produk", to: "/product-editor/list" },
                   { icon: "car-outline", label: "Tarif Kurir", to: "/seller/couriers" },
                   { icon: "chatbubbles-outline", label: "Chat", to: "/chat?side=store", badge: unread.store },

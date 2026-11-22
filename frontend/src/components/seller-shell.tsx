@@ -6,14 +6,15 @@ import Icon from "@react-native-vector-icons/ionicons";
 
 import { colors, fontSize, radius, spacing } from "@/src/theme";
 import { api } from "@/src/api";
+import { isBranch } from "@/src/utils/branches";
 
 type Item = { label: string; icon: string; to: string; testID: string };
 type Group = { label: string; icon: string; children: Item[] };
 
 /** Seller Center menu. Only screens that exist for the role are listed (no dead buttons). */
-function menu(admin: boolean, storeId: string): (Item | Group)[] {
-  const branch = storeId === "pgs-jombang" || storeId === "pgs-jember";
-  const official = branch || storeId === "pgs-official";
+function menu(admin: boolean, store: { store_id: string; official?: boolean } | null): (Item | Group)[] {
+  const branch = isBranch(store);
+  const official = !!store?.official;
   const i = (label: string, icon: string, to: string): Item => ({ label, icon, to, testID: `nav-${label.toLowerCase().replace(/\s+/g, "-")}` });
   return [
     i("Dashboard", "grid-outline", admin ? "/admin" : "/seller"),
@@ -41,8 +42,8 @@ function Nav({ admin, onGo }: { admin: boolean; onGo: () => void }) {
   const router = useRouter();
   const path = usePathname();
   const [open, setOpen] = useState(true);
-  const [storeId, setStoreId] = useState("");
-  useEffect(() => { if (!admin) api.myStore().then((s) => setStoreId(s?.store_id ?? "")).catch(() => {}); }, [admin]);
+  const [store, setStore] = useState<{ store_id: string; official?: boolean } | null>(null);
+  useEffect(() => { if (!admin) api.myStore().then((s) => setStore(s ?? null)).catch(() => {}); }, [admin]);
   const row = (it: Item, sub = false) => {
     const on = path === it.to || (it.to === "/product-editor/new" && path.startsWith("/product-editor") && path !== "/product-editor/list" && path !== "/product-editor/history");
     return (
@@ -56,7 +57,7 @@ function Nav({ admin, onGo }: { admin: boolean; onGo: () => void }) {
   return (
     <ScrollView contentContainerStyle={{ padding: spacing.md, gap: 2 }}>
       <Text style={styles.brand}>PGS Seller Center</Text>
-      {menu(admin, storeId).map((m) => ("children" in m ? (
+      {menu(admin, store).map((m) => ("children" in m ? (
         <View key={m.label}>
           <Pressable testID="nav-produk" style={styles.item} onPress={() => setOpen((o) => !o)}>
             <Icon name={m.icon as any} size={18} color={colors.onSurfaceSecondary} />

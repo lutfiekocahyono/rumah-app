@@ -33,7 +33,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (man === "1" && saved) { setManual(true); cur.current.manual = true; }
       cur.current.ready = true;
       setReady(true);
-      api.officialStores().then(setStores).catch(() => {});
+      api.officialStores().then((l) => {
+        setStores(l);
+        // the saved branch was deleted or deactivated: fall back to PGS Sidoarjo (GPS may then pick the nearest)
+        if (l.length && !l.some((s) => s.store_id === cur.current.storeId)) {
+          setCurrentStore("pgs-official"); setStoreId("pgs-official"); cur.current.storeId = "pgs-official";
+          setManual(false); cur.current.manual = false;
+          AsyncStorage.multiSet([[KEY, "pgs-official"], [MANUAL_KEY, "0"]]).catch(() => {});
+        }
+      }).catch(() => {});
     })();
   }, []);
 
