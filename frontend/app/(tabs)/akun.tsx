@@ -62,7 +62,8 @@ export default function Akun() {
       title: "Toko",
       items: [
         // buyers have no store entry: only Super Admin opens stores (first item here)
-        ...(user?.role === "admin" ? [{ icon: "add-circle-outline", label: "Buka Toko", to: "/admin/new-store" }] : []),
+        ...(user?.role === "admin" ? [{ icon: "add-circle-outline", label: "Buka Toko", to: "/admin/new-store" },
+          { icon: "list-outline", label: "Daftar Toko", to: "/admin/stores" }] : []),
         ...(user?.role === "admin" || user?.role === "store_admin"
           ? [{ icon: "storefront-outline", label: user.role === "admin" ? "Toko PGS Sidoarjo" : "Kelola Toko", to: user.role === "admin" ? "/shop/pgs-official" : "/seller", badge: user.role === "admin" ? 0 : unread.store }]
           : []),

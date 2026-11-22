@@ -27,3 +27,8 @@ Semua permintaan memakai header `X-Guest-Id: <id tamu>` (agar keranjang & wishli
 # Perubahan menu: "Buka Toko"
 - Hapus item "Buka Toko" dari Admin Panel.
 - Tambahkan "Buka Toko" (ikon add-circle) sebagai item PERTAMA di bagian "Toko" halaman Akun, hanya untuk role `admin` (Super Admin). Tautan ke halaman Buka Toko (POST /api/admin/stores, tidak berubah).
+
+# Perubahan menu: "Daftar Toko"
+- Hapus item "Daftar Toko" dari Admin Panel.
+- Tambahkan "Daftar Toko" (ikon list) sebagai item KEDUA di bagian "Toko" halaman Akun, tepat setelah "Buka Toko", hanya untuk role `admin` (Super Admin). Tautan ke halaman Daftar Toko (GET /api/admin/stores, tidak berubah).
+- Urutan bagian "Toko" untuk Super Admin: 1) Buka Toko, 2) Daftar Toko, 3) Toko PGS Sidoarjo, 4) Alamat & Kontak Toko.

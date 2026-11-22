@@ -23,7 +23,6 @@ const MENU = [
   { icon: "car-outline", label: "Gratis Ongkir", sub: "Banner info ongkir di beranda", to: "/admin/home-settings" },
   { icon: "flame-outline", label: "Produk di Beranda", sub: "Populer, Terbaru & Rekomendasi per cabang", to: "/admin/home-sections" },
   { icon: "alert-circle-outline", label: "Komplain & Refund", sub: "Pantau semua toko, putuskan komplain yang diteruskan", to: "/complaint?scope=admin" },
-  { icon: "storefront-outline", label: "Daftar Toko", sub: "Semua toko: nonaktifkan, aktifkan, atau hapus", to: "/admin/stores" },
   { icon: "bar-chart-outline", label: "Laporan Pendapatan", sub: "Pendapatan & tarif kurir per toko", to: "/admin/report" },
   { icon: "card-outline", label: "Pengaturan Pembayaran", sub: "Kunci Midtrans (Sandbox / Production)", to: "/admin/payments" },
   { icon: "navigate-outline", label: "Pengaturan Ongkir Otomatis", sub: "API key RajaOngkir & lokasi asal tiap toko", to: "/admin/shipping" },

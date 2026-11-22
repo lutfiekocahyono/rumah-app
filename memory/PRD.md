@@ -313,3 +313,4 @@ Iteration 2: import all data from pusatgrosirsidoarjo.com; tiered pricing (pembe
 - Tautan 'Petunjuk arah ke toko' selalu tampil di setiap cabang; cabang tanpa pin dibuka di peta berdasarkan alamat (Jun 2026)
 - Login No HP + OTP WhatsApp (Fonnte; mode uji tampilkan kode): POST /api/auth/phone-login/{request,verify,complete}; nomor baru -> isi nama -> akun dibuat otomatis (email placeholder @hp.pusatgrosirsidoarjo.com, has_email=false, mailer skip). Layar app/login-phone.tsx, tombol di login.tsx. Catatan web: memory/web_phone_login.md (Jun 2026)
 - Menu 'Buka Toko' dipindah dari Admin Panel ke Akun > Toko (urutan pertama, khusus Super Admin; testID menu-buka-toko). Daftar Toko tetap punya tombol '+ Buka Toko Baru'. Web: ikuti hal yang sama (Jun 2026)
+- Menu 'Daftar Toko' dipindah dari Admin Panel ke Akun > Toko urutan kedua (setelah Buka Toko, khusus Super Admin; testID menu-daftar-toko) (Jun 2026)
