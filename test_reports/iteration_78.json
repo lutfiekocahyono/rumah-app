@@ -1,0 +1,44 @@
+{
+  "summary": "Iter78: tested Super Admin 'Daftar Toko' (list, deactivate/activate, delete) and 'Peta Cabang di Produk' on backend and frontend. Backend: 17/17 pytest passed. GET /api/admin/stores returns all stores in the order official first (Sidoarjo, Jombang, Jember), with owner_name, owner_email, product_count, locked (true only for pgs-official) and deletable (false for the 3 official stores). Branch admins, buyers and unauthenticated calls get 403/401. PUT status: pgs-official returns 400, a bad status returns 422, an unknown store 404, a branch admin 403. Suspending Jombang hides it from /products/pgs-51964/availability and /branches/nearest; it was restored to active and is verified active. DELETE: the 3 official stores return 400, a wrong or empty confirm returns 400, unknown 404, non-admin 403. A correct confirm (case-insensitive, trimmed) deletes the store, its product and the store_admin account; that account can no longer log in, the product returns 404, and a second delete returns 404. For a buyer-owned store, owner_deleted=false and the user is kept. Availability rows carry float lat/lng and pin_exact: Jombang exact, Sidoarjo and Jember 'perkiraan'. Frontend at 390x844: /admin shows 'Daftar Toko' and it opens /admin/stores. pgs-official shows 'Toko pusat, tidak bisa diubah' with no toggle and no delete. Jombang and Jember have a toggle but no delete. On a TEST store, the toggle switches the chip Aktif -> Nonaktif -> Aktif. A wrong name shows 'Nama toko belum sesuai'. The correct name, typed in lowercase, removes the row and the count goes from 9 to 8. Product page /product/pgs-51964 as demo: pd-branch-map shows labelled pins 'PGS Sidoarjo (perkiraan)', 'PGS Jombang', 'PGS Jember (perkiraan)'. With a TEST default address pin in Surabaya, an 'Anda' pin is added and rows show distances and the 'Terdekat' badge. 'Belanja di sini' still switches the branch, and the current-branch pin highlight (.lbl.cur) follows the switch; it was switched back to Sidoarjo. Only minor UX issues were found. No deprecated Expo packages in the changed files.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "DELETE /api/admin/stores/{id}", "issue": "Only products, store_stock and cart items are cleaned. Wishlist entries, reviews and chat threads that point to the deleted products or store are left orphaned. Check that the screens which read them handle a missing product or store."},
+      {"endpoint": "GET /api/products/{id}/availability (not located)", "issue": "When there is no address pin or area, all rows have distance_km=None and the sort key is equal, so rows come back in Mongo natural order (UI showed Jember, Jombang, then Sidoarjo). Keep the OFFICIAL_IDS order as a tiebreaker. branches.py:91"},
+      {"endpoint": "PUT /api/admin/stores/{id}/status", "issue": "Legacy 'rejected' or 'pending' stores show 'Aktifkan' in the UI. The status is set to active straight away, which makes old buyer-owned TEST stores live. Probably acceptable, but there is no confirmation step."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "BranchesMap pins", "issue": "branches-map.tsx posts {type:'branch'} when a pin is tapped, but branch-availability.tsx:43 does not pass onPick, so tapping a pin does nothing. Wire it to choose(store_id) or scroll to the row, or remove the click handler.", "testID": "pd-branch-map", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Product map vs mandatory GPS lock", "issue": "The buyer grants GPS (mandatory location lock), but the availability card only uses the default address pin. With no saved address there is no 'Anda' pin and no distances, and the hint 'Simpan alamat dengan pin lokasi untuk melihat toko terdekat' is shown even though the GPS position is known. This matches the spec ('when the default address has a pin'), but using the GPS fix as a fallback would be better.", "affected_testIDs": ["pd-branch-map", "pd-branch-stock"]}
+    ],
+    "design_issues": [
+      {"screen": "Product page - Ketersediaan di toko map", "issues": ["The permanent tooltips overlap: 'PGS Sidoarjo (perkiraan)' covers 'PGS Jombang', and with a Surabaya address the 'Anda' label and pin sit on top of the Sidoarjo pin (21 km apart at fitBounds zoom). Consider a shorter label, the '(perkiraan)' text only in the row, alternating tooltip directions, or maxZoom/padding tweaks."]},
+      {"screen": "Admin - Daftar Toko", "issues": ["Each store card has a large empty gap (~40px) between the 'Admin: ...' line and the action row (Card gap plus the 44px minHeight actions). Tighten it.", "The name label has a double space: 'PGS Sidoarjo  · Cabang resmi' (stores.tsx:76)."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter78_admin_stores_mgmt.py", "/app/backend/tests/ui_iter78_helper.py", "/app/test_reports/pytest/pytest_iter78.xml"],
+  "action_items": [
+    "LOW: wire BranchesMap onPick in branch-availability.tsx (choose the branch or scroll to its row) or drop the pin click handler.",
+    "LOW: reduce pin label overlap on the product map (Sidoarjo/Jombang/Anda labels collide at the East Java zoom).",
+    "LOW: availability rows without location should keep the official order (Sidoarjo, Jombang, Jember) as a tiebreaker (branches.py suggest sort).",
+    "Optional: use the GPS fix from the location lock as a fallback buyer pin and for distances when there is no default address pin.",
+    "Optional: when a store is deleted, also clean wishlist/review references to its products, or make sure the UIs tolerate missing products.",
+    "Cosmetic: remove the double space before '· Cabang resmi' and tighten the card spacing in admin/stores.tsx."
+  ],
+  "critical_code_review_comments": [
+    "seller.py admin_delete_store: the order (products -> store_stock -> carts -> store -> store_admin user) is not transactional. A crash midway leaves partial state. Acceptable for an admin action.",
+    "admin_store_status allows suspending Jombang/Jember. Buyers whose saved pgs_store_id is a suspended branch were not tested here; make sure the client falls back to an active branch.",
+    "branches-map.tsx escapes labels (esc) before putting them in the HTML. Good. Leaflet and OSM tiles load from unpkg/tile.openstreetmap.org (external CDN dependency; OSM tile usage policy applies for production traffic)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter78_admin_stores_mgmt.py (new)", "/app/backend/tests/ui_iter78_helper.py (new)"],
+  "success_rate": {"backend": "100% (17/17)", "frontend": "100% of requested flows passed; 1 low-priority bug (pins not tappable) and minor design issues"},
+  "seed_data_creation": "All created data was deleted by id: pytest 'TEST Hapus <hex>' stores with store_admin users and the product 'TEST Produk Hapus' (deleted by the API under test), a directly inserted buyer-owned 'TEST Buyer Toko <hex>' with its TEST user, and the UI store 'TEST UI Hapus aeee7' (st_60b7e97acd, user_c870d338e8f6), deleted through the UI. Also a TEST_Rumah default address for demo@pgs.id (ad_31f464f253), deleted via API; demo has 0 addresses again. The related activity_logs were removed (TEST store logs, plus the 4 'Menonaktifkan/Mengaktifkan toko Mitra PGS Jombang' logs from my runs). pgs-jombang was verified active. Demo's branch was switched back to PGS Sidoarjo.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with -n 0 (pytest.ini adds xdist). The suspend/restore test touches the real pgs-jombang, and teardown force-restores it to active. Web login: UI login (email-input/password-input/login-submit) with geolocation granted, then tap location-allow if the lock shows. Map labels: page.frame_locator('[data-testid=pd-branch-map] iframe').locator('.lbl'); the current branch is '.lbl.cur'. POST /api/me/addresses returns the full address list, not the new address. Demo had 0 addresses before testing. Store with an exact pin: only pgs-jombang (lat -7.557)."
+}

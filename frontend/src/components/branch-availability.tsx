@@ -6,6 +6,7 @@ import { colors, fontSize, radius, spacing } from "@/src/theme";
 import { api, type BranchSuggest } from "@/src/api";
 import { useAuth } from "@/src/auth-context";
 import { useStore } from "@/src/store-context";
+import { BranchesMap } from "@/src/components/branches-map";
 
 export type BuyerArea = { area: string; pin: { lat: number; lng: number } | null };
 /** The buyer's place for "nearest branch": default saved address pin (most precise), its area, else its city. */
@@ -38,6 +39,14 @@ export function BranchAvailability({ productId, onSwitched }: { productId: strin
   return (
     <View style={styles.box} testID="pd-branch-stock">
       <Text style={styles.title}>Ketersediaan di toko</Text>
+      {data && data.stores.some((s) => s.lat != null) ? (
+        <BranchesMap buyer={pin}
+          onPick={async (id) => { if (id !== storeId && (data.stores.find((s) => s.store_id === id)?.stock[productId] ?? 0) > 0) { await choose(id); onSwitched(); } }}
+          branches={data.stores.filter((s) => s.lat != null && s.lng != null).map((s) => ({
+            store_id: s.store_id, lat: s.lat!, lng: s.lng!, current: s.store_id === storeId,
+            label: `${s.name.replace(/^Mitra PGS /, "PGS ")}${s.pin_exact ? "" : " (perkiraan)"}`,
+          }))} />
+      ) : null}
       {!data ? <ActivityIndicator color={colors.brandPrimary} /> : data.stores.map((s) => {
         const n = s.stock[productId] ?? 0;
         const here = s.store_id === storeId;

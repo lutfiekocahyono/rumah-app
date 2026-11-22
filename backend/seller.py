@@ -44,6 +44,10 @@ class StoreIn(BaseModel):
     pickup_hours: str = Field(default="", max_length=80)
 
 
+class StoreStatusIn(BaseModel):
+    status: str = Field(pattern="^(active|suspended)$")
+
+
 class AdminStoreIn(BaseModel):
     """Super Admin opens a new store together with its branch-admin account (store is active at once)."""
     name: str = Field(min_length=3, max_length=40)
@@ -560,3 +564,54 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
         await db.stores.insert_one({**doc})
         await log_activity(admin["user_id"], "store", f"Membuka toko '{name}' (admin: {email})")
         return {**store_out(doc), "owner_email": email}
+
+    # ---------------- Super Admin: daftar toko, nonaktifkan / hapus ----------------
+    @api.get("/admin/stores")
+    async def admin_stores(_=Depends(require_admin)):
+        docs = await db.stores.find({}, {"_id": 0}).sort("created_at", 1).to_list(1000)
+        owners = {u["user_id"]: u for u in await db.users.find({"user_id": {"$in": [d["owner_id"] for d in docs]}},
+                                                              {"_id": 0, "user_id": 1, "name": 1, "email": 1}).to_list(1000)}
+        counts = {c["_id"]: c["n"] for c in await db.products.aggregate(
+            [{"$match": {"store_id": {"$in": [d["store_id"] for d in docs]}}}, {"$group": {"_id": "$store_id", "n": {"$sum": 1}}}]).to_list(1000)}
+        rank = {sid: i for i, sid in enumerate(OFFICIAL_IDS)}
+        docs.sort(key=lambda d: (rank.get(d["store_id"], 99), d.get("name_lower", "")))
+        return [{**store_out(d), "city": d.get("city", ""), "owner_name": owners.get(d["owner_id"], {}).get("name", ""),
+                 "owner_email": owners.get(d["owner_id"], {}).get("email", ""), "product_count": counts.get(d["store_id"], 0),
+                 "locked": d["store_id"] == PGS_STORE_ID, "deletable": d["store_id"] not in OFFICIAL_IDS} for d in docs]
+
+    @api.put("/admin/stores/{store_id}/status")
+    async def admin_store_status(store_id: str, body: StoreStatusIn, admin=Depends(require_admin)):
+        if store_id == PGS_STORE_ID:
+            raise HTTPException(status_code=400, detail="Toko pusat PGS Sidoarjo tidak bisa dinonaktifkan")
+        s = await db.stores.find_one_and_update({"store_id": store_id}, {"$set": {"status": body.status}},
+                                                projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+        if not s:
+            raise HTTPException(status_code=404, detail="Toko tidak ditemukan")
+        word = "Mengaktifkan" if body.status == "active" else "Menonaktifkan"
+        await log_activity(admin["user_id"], "store", f"{word} toko '{s['name']}'")
+        return store_out(s)
+
+    @api.delete("/admin/stores/{store_id}")
+    async def admin_delete_store(store_id: str, confirm: str = "", admin=Depends(require_admin)):
+        """Delete a store with its products and its store-admin account (explicit Super Admin action; the exact store
+        name must be typed as `confirm`). Past orders stay for the reports."""
+        if store_id in OFFICIAL_IDS:
+            raise HTTPException(status_code=400, detail="Cabang resmi PGS tidak bisa dihapus (hanya bisa dinonaktifkan)")
+        s = await db.stores.find_one({"store_id": store_id}, {"_id": 0})
+        if not s:
+            raise HTTPException(status_code=404, detail="Toko tidak ditemukan")
+        if confirm.strip().lower() != s["name"].strip().lower():
+            raise HTTPException(status_code=400, detail="Ketik nama toko persis untuk konfirmasi hapus")
+        pids = [p["product_id"] for p in await db.products.find({"store_id": store_id}, {"_id": 0, "product_id": 1}).to_list(100000)]
+        await db.products.delete_many({"store_id": store_id})
+        await db.store_stock.delete_many({"store_id": store_id})
+        if pids:
+            await db.carts.update_many({}, {"$pull": {"items": {"product_id": {"$in": pids}}}})
+            await db.wishlists.update_many({}, {"$pull": {"items": {"$in": pids}}})
+        await db.stores.delete_one({"store_id": store_id})
+        owner = await db.users.find_one({"user_id": s["owner_id"]}, {"_id": 0, "role": 1, "email": 1})
+        owner_deleted = bool(owner and owner.get("role") == "store_admin")
+        if owner_deleted:  # the store-admin account only existed for this store; a buyer account is kept
+            await db.users.delete_one({"user_id": s["owner_id"], "role": "store_admin"})
+        await log_activity(admin["user_id"], "store", f"Menghapus toko '{s['name']}' ({len(pids)} produk)")
+        return {"ok": True, "products_deleted": len(pids), "owner_deleted": owner_deleted}

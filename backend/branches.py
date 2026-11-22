@@ -90,10 +90,14 @@ def register(api, db, get_owner, seller):
         rows = []
         for s in stores:
             st = await stock_at(s["store_id"], prods)
+            pt = point(s)
             rows.append({**s, "address": s.get("address") or "", "pickup_hours": s.get("pickup_hours") or "", "phone": s.get("phone") or "",
+                         "lat": pt[0] if pt else None, "lng": pt[1] if pt else None,
+                         "pin_exact": s.get("lat") is not None and s.get("lng") is not None,  # False = approximate city centre
                          "stock": st, "available": all(st.get(pid, 0) >= q for pid, q in need.items()) if need else True,
-                         "distance_km": round(_km(here, point(s))) if here and point(s) else None})
-        rows.sort(key=lambda r: (r["distance_km"] is None, r["distance_km"] or 0))
+                         "distance_km": round(_km(here, pt)) if here and pt else None})
+        order = {sid: i for i, sid in enumerate(seller.OFFICIAL_IDS)}
+        rows.sort(key=lambda r: (r["distance_km"] is None, r["distance_km"] or 0, order.get(r["store_id"], 99)))
         best = next((r["store_id"] for r in rows if r["available"]), None) if here else None
         return {"located": bool(here), "suggested": best, "stores": rows}
 

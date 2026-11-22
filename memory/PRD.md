@@ -298,3 +298,7 @@ Iteration 2: import all data from pusatgrosirsidoarjo.com; tiered pricing (pembe
 
 ## Store opening Super Admin only (Jun 2026)
 - POST /api/stores -> 403. POST /api/admin/stores (require_admin) creates store_admin user + active store. Verifikasi Toko screen + GET/PUT /admin/stores(status) removed. Akun: buyers have no store item; store_admin 'Kelola Toko'; Admin home 'Buka Toko' -> /admin/new-store. Legacy buyer-owned store acct1@pgs.id 'Toko Satu' + TEST stores remain in preview DB.
+
+## Daftar Toko + Peta Cabang (Jun 2026)
+- GET /api/admin/stores (list, owner, product_count, locked, deletable), PUT /api/admin/stores/{id}/status (active|suspended; pgs-official locked), DELETE /api/admin/stores/{id}?confirm=<name> (non-official only; deletes products, store_stock, cart items, store_admin owner; orders kept). UI app/admin/stores.tsx, Admin home 'Daftar Toko'.
+- Availability rows now include lat/lng/pin_exact; BranchesMap (src/components/branches-map.tsx) on product 'Ketersediaan di toko'.

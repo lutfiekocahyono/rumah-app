@@ -327,6 +327,11 @@ export const api = {
   accurateSendInvoice: (order_id: string) => req<AccurateInvoice>(`/admin/accurate/invoice/${order_id}`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   pickupLookup: (code: string) => req<Order>("/seller/pickup/lookup", { method: "POST", body: JSON.stringify({ code }) }),
   pickupComplete: (code: string) => req<Order>("/seller/pickup/complete", { method: "POST", body: JSON.stringify({ code }) }),
+  adminStores: () => req<AdminStore[]>("/admin/stores"),
+  adminSetStoreStatus: (id: string, status: "active" | "suspended") =>
+    req<Store>(`/admin/stores/${id}/status`, { method: "PUT", body: JSON.stringify({ status }) }),
+  adminDeleteStore: (id: string, confirm: string) =>
+    req<{ ok: boolean; products_deleted: number; owner_deleted: boolean }>(`/admin/stores/${id}?${qs({ confirm })}`, { method: "DELETE" }),
   adminOpenStore: (b: { name: string; city: string; address: string; phone: string; pickup_hours: string; admin_name: string; admin_email: string; admin_password: string }) =>
     req<Store & { owner_email: string }>("/admin/stores", { method: "POST", body: JSON.stringify(b) }),
 
@@ -481,6 +486,7 @@ export type HomeSectionsInput = Record<HomeSectionKey, HomeSectionCfg>;
 export type HomeSectionsSettings = { store_id: string; store_name: string; sections: Record<HomeSectionKey, HomeSectionCfg & { pinned_products: { product_id: string; name: string; image: string; price: number }[] }> };
 export type HomeFeed = Record<HomeSectionKey, { enabled: boolean; title: string; limit: number; items: Product[]; more?: boolean }>;
 export type Store = { official?: boolean; store_id: string; owner_id: string; name: string; description: string; city: string; phone?: string; logo: string; status: "pending" | "active" | "rejected" | "suspended"; note: string; created_at: string; product_count?: number; owner_name?: string; owner_email?: string; address?: string; pickup_hours?: string; lat?: number | null; lng?: number | null };
+export type AdminStore = Store & { city: string; owner_name: string; owner_email: string; product_count: number; locked: boolean; deletable: boolean };
 export type ShopPage = Store & { banner: string; featured: Product[]; featured_manual: boolean };
 export type StoreAppearance = { store_id: string; name: string; city: string; banner: string; logo: string; description: string; phone: string; address: string; pickup_hours: string; lat: number | null; lng: number | null; featured: { product_id: string; name: string; image: string }[] };
 export type StoreInput = { name: string; description: string; city: string; phone: string; logo: string; address?: string; pickup_hours?: string };
@@ -623,5 +629,5 @@ export const ORDER_STATUS_LABEL: Record<Order["status"], string> = {
   pending: "Menunggu Pembayaran", paid: "Dibayar", expired: "Kedaluwarsa", failed: "Gagal", cod: "Bayar di Tempat",
   processing: "Diproses", shipped: "Dikirim", completed: "Selesai", cancelled: "Dibatalkan",
 };
-export type BranchRow = { store_id: string; name: string; city: string; address?: string; pickup_hours?: string; phone?: string; stock: Record<string, number>; available: boolean; distance_km: number | null };
+export type BranchRow = { store_id: string; name: string; city: string; address?: string; pickup_hours?: string; phone?: string; stock: Record<string, number>; available: boolean; distance_km: number | null; lat?: number | null; lng?: number | null; pin_exact?: boolean };
 export type BranchSuggest = { located: boolean; suggested: string | null; stores: BranchRow[] };
