@@ -98,6 +98,12 @@ export const api = {
   me: () => req<User>("/auth/me"),
   googleSession: (session_id: string) =>
     req<{ token: string; user: User }>("/auth/session", { method: "POST", body: JSON.stringify({ session_id }) }),
+  phoneLoginRequest: (phone: string) =>
+    req<{ message: string; phone: string; dev_code?: string }>("/auth/phone-login/request", { method: "POST", body: JSON.stringify({ phone }) }),
+  phoneLoginVerify: (phone: string, code: string) =>
+    req<{ needs_name: boolean; token?: string; user?: User; signup_ticket?: string }>("/auth/phone-login/verify", { method: "POST", body: JSON.stringify({ phone, code }) }),
+  phoneLoginComplete: (signup_ticket: string, name: string) =>
+    req<{ token: string; user: User }>("/auth/phone-login/complete", { method: "POST", body: JSON.stringify({ signup_ticket, name }) }),
   store: () => req<StoreInfo>("/store"),
 
   // catalog
@@ -469,6 +475,7 @@ export type StoreInfo = {
 export type User = {
   user_id: string; email: string; name: string; role: "admin" | "customer" | "store_admin"; customer_type: CustomerType; picture?: string | null;
   email_verified: boolean; phone?: string | null; phone_verified: boolean; gender: string; birthdate: string; has_password: boolean;
+  has_email?: boolean;
 };
 export type Address = { address_id: string; label: string; recipient: string; phone: string; address: string; city: string; postal_code: string; destination_id?: number | null; destination_label?: string; lat?: number | null; lng?: number | null; is_default: boolean };
 export type AddressInput = Omit<Address, "address_id">;

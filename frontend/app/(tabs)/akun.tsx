@@ -87,7 +87,7 @@ export default function Akun() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{user.name}</Text>
-              <Text style={styles.email}>{user.email}</Text>
+              <Text style={styles.email}>{user.has_email === false ? (user.phone ? `+${user.phone}` : "") : user.email}</Text>
               <View style={styles.badgeRow}>
                 <View style={styles.typeBadge} testID="customer-type-badge">
                   <Text style={styles.typeBadgeText}>{user.role === "store_admin" ? "Pengelola Toko" : user.role === "admin" ? "Super Admin" : CUSTOMER_TYPE_LABEL[user.customer_type]}</Text>
@@ -116,7 +116,7 @@ export default function Akun() {
           </View>
         )}
 
-        {user && (!user.email_verified || !user.phone_verified) ? (
+        {user && ((user.has_email !== false && !user.email_verified) || !user.phone_verified) ? (
           <Pressable testID="verify-reminder" style={styles.verify} onPress={() => router.push("/account/profile" as any)}>
             <Icon name="shield-outline" size={20} color={colors.warning} />
             <Text style={styles.verifyText}>

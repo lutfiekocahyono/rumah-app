@@ -86,7 +86,11 @@ export default function Login() {
           <View style={styles.line} />
         </View>
 
-        <View style={{ marginBottom: spacing.md }}>
+        <View style={{ marginBottom: spacing.md, gap: spacing.md }}>
+          <Pressable testID="phone-login-btn" style={[styles.outlineBtn, { minHeight: 48 }]} onPress={() => router.push("/login-phone" as any)}>
+            <Icon name="logo-whatsapp" size={18} color={colors.success} />
+            <Text style={styles.outlineText}>Masuk dengan No HP (OTP WhatsApp)</Text>
+          </Pressable>
           <GoogleButton onDone={done} />
         </View>
 

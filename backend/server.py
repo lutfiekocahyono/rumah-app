@@ -48,6 +48,7 @@ from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, EmailStr, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
+from pymongo.errors import DuplicateKeyError
 from starlette.middleware.cors import CORSMiddleware
 
 
@@ -66,6 +67,8 @@ INDEXES: dict[str, list[IndexModel]] = {
     "users": [
         IndexModel([("email", ASCENDING)], name="email", unique=True),
         IndexModel([("user_id", ASCENDING)], name="user_id", unique=True),
+        IndexModel([("phone", ASCENDING)], name="verified_phone", unique=True,
+                   partialFilterExpression={"phone_verified": True}),
     ],
     "products": [
         IndexModel([("product_id", ASCENDING)], name="product_id", unique=True),
@@ -107,6 +110,7 @@ INDEXES: dict[str, list[IndexModel]] = {
     "home_sections": [IndexModel([("store_id", ASCENDING)], name="store_id", unique=True)],
     "product_drafts": [IndexModel([("owner", ASCENDING), ("updated_at", ASCENDING)], name="owner_updated")],
     "rate_limits": [IndexModel([("expires_at", ASCENDING)], name="ttl", expireAfterSeconds=0)],
+    "used_tickets": [IndexModel([("expires_at", ASCENDING)], name="ttl", expireAfterSeconds=0)],
     "addresses": [IndexModel([("user_id", ASCENDING), ("address_id", ASCENDING)], name="user_addr", unique=True)],
     "activity_logs": [IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_time")],
     "notifications": [IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_time")],
@@ -250,6 +254,7 @@ class User(BaseModel):
     gender: str = ""
     birthdate: str = ""
     has_password: bool = True
+    has_email: bool = True
 
 
 class AuthOut(BaseModel):
@@ -439,7 +444,8 @@ def _user_out(u: dict) -> User:
                 role=u.get("role", "customer"), customer_type=u.get("customer_type", "langsung"),
                 picture=u.get("picture"), email_verified=bool(u.get("email_verified")), phone=u.get("phone"),
                 phone_verified=bool(u.get("phone_verified")), gender=u.get("gender") or "",
-                birthdate=u.get("birthdate") or "", has_password=u["has_pw"] if "has_pw" in u else bool(u.get("password_hash", True)))
+                birthdate=u.get("birthdate") or "", has_password=u["has_pw"] if "has_pw" in u else bool(u.get("password_hash", True)),
+                has_email=not u["email"].endswith("@" + account.PHONE_EMAIL_DOMAIN))
 
 
 def _claims(authorization: Optional[str]) -> Optional[dict]:
@@ -594,6 +600,102 @@ async def google_session(body: SessionIn, x_guest_id: Optional[str] = Header(def
     await _merge_guest(x_guest_id, user["user_id"])
     await ACCT["log_activity"](user["user_id"], "auth", "Masuk dengan Google")
     return AuthOut(token=_make_token(user["user_id"], user.get("auth_version", 0)), user=_user_out(user))
+
+
+class PhoneLoginIn(BaseModel):
+    phone: str = Field(min_length=8, max_length=20)
+
+
+class PhoneLoginVerifyIn(PhoneLoginIn):
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class PhoneSignupIn(BaseModel):
+    signup_ticket: str = Field(min_length=20, max_length=1000)
+    name: str = Field(min_length=1, max_length=60)
+
+
+def _login_phone(raw: str) -> str:
+    phone = account.normalize_phone(raw)
+    if not phone.startswith("62") or not 10 <= len(phone) <= 15:
+        raise HTTPException(status_code=400, detail="Nomor HP tidak valid")
+    return phone
+
+
+@api.post("/auth/phone-login/request")
+async def phone_login_request(body: PhoneLoginIn, request: Request):
+    """Send a WhatsApp OTP for passwordless login. Same reply whether or not the number is registered."""
+    phone = _login_phone(body.phone)
+    await ACCT["rate_limit"]("phone-login", phone, 5, 3600)
+    await ACCT["rate_limit"]("phone-login-ip", request.client.host if request.client else "x", 30, 3600)
+    code = await ACCT["issue_code"](f"phone:{phone}", "phone_login", {"phone": phone})
+    token, source = await fonnte.get_token()
+    if fonnte.otp_test_mode(source):
+        return {"message": "Mode uji: kode ditampilkan di layar", "phone": phone, "dev_code": code}
+    try:
+        r = await fonnte.send(token, phone, f"Kode masuk Pusat Grosir Sidoarjo: {code}\nBerlaku 10 menit. Jangan bagikan kode ini ke siapa pun.")
+    except Exception:
+        logger.exception("Fonnte login OTP failed")
+        raise HTTPException(status_code=502, detail="Gagal mengirim WhatsApp, coba lagi")
+    if not r.get("status"):
+        logger.error("Fonnte login OTP rejected: %s", r)
+        raise HTTPException(status_code=502, detail="Gagal mengirim WhatsApp, coba lagi")
+    return {"message": f"Kode dikirim ke WhatsApp +{phone}", "phone": phone}
+
+
+@api.post("/auth/phone-login/verify")
+async def phone_login_verify(body: PhoneLoginVerifyIn, x_guest_id: Optional[str] = Header(default=None)):
+    """Correct OTP: registered number -> session; new number -> short-lived ticket to finish signup with a name."""
+    phone = _login_phone(body.phone)
+    await ACCT["rate_limit"]("phone-login-verify", phone, 10, 600)
+    await ACCT["consume_code"](f"phone:{phone}", "phone_login", body.code)
+    user = await db.users.find_one({"phone": phone, "phone_verified": True})
+    if user:
+        await _merge_guest(x_guest_id, user["user_id"])
+        await ACCT["log_activity"](user["user_id"], "auth", "Masuk dengan nomor HP")
+        return {"needs_name": False, "token": _make_token(user["user_id"], user.get("auth_version", 0)),
+                "user": _user_out({**user, "has_pw": bool(user.get("password_hash"))})}
+    now = datetime.now(timezone.utc)
+    ticket = jwt.encode({"purpose": "phone_signup", "phone": phone, "jti": uuid.uuid4().hex, "iat": now,
+                         "exp": now + timedelta(minutes=10)}, JWT_SECRET, algorithm=JWT_ALG)
+    return {"needs_name": True, "signup_ticket": ticket, "phone": phone}
+
+
+@api.post("/auth/phone-login/complete", response_model=AuthOut)
+async def phone_login_complete(body: PhoneSignupIn, x_guest_id: Optional[str] = Header(default=None)):
+    try:
+        c = jwt.decode(body.signup_ticket, JWT_SECRET, algorithms=[JWT_ALG])
+    except jwt.PyJWTError:
+        c = {}
+    if c.get("purpose") != "phone_signup" or not c.get("phone"):
+        raise HTTPException(status_code=400, detail="Sesi pendaftaran berakhir, minta kode baru")
+    try:
+        await db.used_tickets.insert_one({"_id": c["jti"], "expires_at": datetime.fromtimestamp(c["exp"], timezone.utc)})
+    except DuplicateKeyError:
+        raise HTTPException(status_code=400, detail="Sesi pendaftaran berakhir, minta kode baru")
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Nama wajib diisi")
+    phone = c["phone"]
+    user = await db.users.find_one({"phone": phone, "phone_verified": True})
+    if not user:
+        uid = f"user_{uuid.uuid4().hex[:12]}"
+        user = {"user_id": uid, "email": account.phone_email(uid), "name": name,
+                "phone": phone, "phone_verified": True, "role": "customer", "customer_type": "langsung",
+                "auth_provider": "phone", "email_verified": False, "created_at": datetime.now(timezone.utc)}
+        try:
+            await db.users.insert_one(user)
+        except DuplicateKeyError:  # same number finished signup at the same moment
+            user = await db.users.find_one({"phone": phone, "phone_verified": True})
+            if not user:
+                raise HTTPException(status_code=409, detail="Gagal membuat akun, coba lagi")
+        else:
+            await ACCT["log_activity"](user["user_id"], "auth", "Akun dibuat dengan nomor HP")
+            await ACCT["notify_user"](user["user_id"], "security", "Selamat datang di Pusat Grosir Sidoarjo",
+                                      "Akun Anda dibuat dengan nomor HP. Lengkapi profil di menu Akun.", "/account/profile")
+    await _merge_guest(x_guest_id, user["user_id"])
+    return AuthOut(token=_make_token(user["user_id"], user.get("auth_version", 0)),
+                   user=_user_out({**user, "has_pw": bool(user.get("password_hash"))}))
 
 
 @api.get("/auth/me", response_model=User)

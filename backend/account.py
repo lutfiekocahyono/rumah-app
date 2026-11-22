@@ -46,6 +46,14 @@ def _pw_ok(pw: str, hashed: Optional[str]) -> bool:
 
 
 
+PHONE_EMAIL_DOMAIN = "hp.pusatgrosirsidoarjo.com"  # placeholder email of accounts made by phone login (never emailed)
+
+
+def phone_email(user_id: str) -> str:
+    """Tied to the account, not the number, so a changed/recycled number never maps back to it."""
+    return f"{user_id}@{PHONE_EMAIL_DOMAIN}"
+
+
 def normalize_phone(p: str) -> str:
     d = "".join(ch for ch in p if ch.isdigit())
     if d.startswith("0"):
@@ -372,4 +380,4 @@ def register(api, db, get_current_user, user_out, make_token):
         return {"ok": True}
 
     return {"rate_limit": rate_limit, "log_activity": log_activity, "notify_user": notify_user,
-            "broadcast_promo": broadcast_promo}
+            "broadcast_promo": broadcast_promo, "issue_code": issue_code, "consume_code": consume_code}

@@ -57,8 +57,8 @@ export default function Settings() {
             <ToggleRow testID="set-notif-product" label="Info produk" sub="Produk baru, harga, stok & keterangan (ringkasan maks. 1x per jam)" value={s.notif_product} onChange={(v) => toggle({ notif_product: v })} />
           </Card>
         )}
-        <Text style={adminStyles.section}>Email</Text>
-        {s ? (
+        {user?.has_email !== false ? <Text style={adminStyles.section}>Email</Text> : null}
+        {s && user?.has_email !== false ? (
           <Card>
             <ToggleRow testID="set-email-product" label="Email info produk" sub="Ringkasan perubahan produk ke email terverifikasi Anda" value={s.email_product} onChange={(v) => toggle({ email_product: v })} />
           </Card>

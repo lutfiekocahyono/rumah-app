@@ -91,7 +91,7 @@ export default function Profile() {
           })} />
         </Card>
 
-        <Card>
+        {user.has_email !== false ? <Card>
           <View style={styles.between}>
             <View style={{ flex: 1 }}>
               <Text style={adminStyles.section}>Email</Text>
@@ -116,7 +116,7 @@ export default function Profile() {
               setMsg({ err: "", ok: r.message });
             })} />
           )) : null}
-        </Card>
+        </Card> : null}
 
         <Card>
           <View style={styles.between}>

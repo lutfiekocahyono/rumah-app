@@ -88,6 +88,8 @@ def _assert_safe_email(subject: str, html: str) -> None:
 
 
 async def send_email(*, to: str, subject: str, html: str) -> str | None:
+    if to.lower().endswith("@hp.pusatgrosirsidoarjo.com"):  # phone-login account without a real email
+        return None
     _assert_safe_email(subject, html)
     payload = {"to": [to], "subject": subject, "html": html, "from_name": os.environ["EMAIL_FROM_NAME"]}
     if os.environ.get("EMAIL_REPLY_TO"):

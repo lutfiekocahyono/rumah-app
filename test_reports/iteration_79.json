@@ -1,0 +1,45 @@
+{
+  "summary": "Tested phone number + WhatsApp OTP login (Fonnte TEST MODE, so the code comes back as dev_code). Backend: 12/14 pytest checks pass. Request, verify and complete work; invalid phone gives 400; the 6th request in an hour gives 429; a wrong code gives 400 and the correct code still works afterwards; codes work only once; ticket reuse and invalid tickets give 400; 0813.., 813.. and +62 813-.. all reach the same account; the token works on /auth/me; admin email login still works. Frontend (375x667): the new-number flow works end to end (login btn -> /login-phone -> dev code shown -> wrong-code error -> name step with empty-name check -> Akun shows the name and +62 number, no placeholder email, no verify reminder). The resend countdown works (60s). The existing number 081299990001 logs in straight to 'Uji HP' with no name step. Profile hides the Email card. Found 3 bugs: (1) SECURITY: a user who signed up by phone and later changed their number can still be logged into through the OLD number; (2) the login/complete response says has_password=true for phone-only users, so in the same session Settings shows 'Ubah Password' and asks for a password the user never set; (3) a name of only spaces is accepted and stored as ''.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/auth/phone-login/complete", "issue": "Takeover through the old number. The placeholder email is phone_email(original_phone) and never changes when the user changes their number (/auth/phone/confirm). When someone logs in with the OLD number, verify sees no phone_verified user and returns needs_name. In complete, the insert hits DuplicateKeyError on email, and the fallback find_one({'email': phone_email(phone)}) returns the original user, so whoever now holds the old number (e.g. a recycled SIM) is logged into that account. Reproduced: tests/iter79_phone_change_probe.py -> SAME_AS_A: True", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/auth/phone-login/verify + /complete", "issue": "The response has has_password=true for phone-only users. _user_out falls back to bool(u.get('password_hash', True)) when password_hash is missing on a raw DB doc; /auth/me is correct because get_current_user sets has_pw."},
+      {"endpoint": "POST /api/auth/phone-login/complete", "issue": "name='   ' passes min_length=1, then strip() saves an empty name, and the API returns name = placeholder email '62xxx@hp.pusatgrosirsidoarjo.com'. Validate the stripped name."},
+      {"endpoint": "users collection", "issue": "There is no index on phone; every phone login runs find_one({phone, phone_verified}) as a full collection scan. Add a (phone, phone_verified) index."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "account/settings + account/password", "issue": "Right after phone login (no reload), Settings shows 'Ubah Password' and the password screen asks for the current password, which a phone-only user does not have. After a reload it correctly shows 'Buat Password'. Cause: has_password=true in the backend login response.", "testID": "pw-current", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/login", "issues": ["phone-login-btn is 42px tall (needs 44 or more)"]},
+      {"screen": "/login-phone", "issues": ["The 'Nama wajib diisi' error stays visible after the user types a name (clear err on change)", "The letterSpacing 6 on the code input also spreads out the placeholder ('6  d i g i t  k o d e'); apply the spacing only when there is a value", "In test mode the code-step subtitle does not show which number the code was sent to"]},
+      {"screen": "/account/settings", "issues": ["The 'Email' notification section (Email info produk) is shown to phone-only users who have no email; hide it when has_email=false"]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter79_phone_login.py", "/app/backend/tests/iter79_phone_change_probe.py", "/app/test_reports/pytest/pytest_iter79_phone.xml"],
+  "action_items": [
+    "CRITICAL: Fix the phone_login_complete DuplicateKeyError fallback. Only reuse the found user if user.phone == phone and phone_verified is true; otherwise create the user with a unique placeholder email (e.g. include user_id/uuid). Alternatively, update the placeholder email when a phone-only user changes their number in /auth/phone/confirm",
+    "Fix _user_out has_password for raw DB docs (no password_hash means false) so the verify/complete responses return has_password=false for phone-only users",
+    "Validate the stripped name in PhoneSignupIn (reject blank)",
+    "Add an index on users.phone",
+    "Minor UI: make phone-login-btn at least 44px tall, clear the stale error on input, hide the Email settings section when has_email=false"
+  ],
+  "critical_code_review_comments": [
+    "server.py phone_login_complete: the ticket is marked used before the user insert, so an unexpected insert failure wastes the ticket (minor)",
+    "server.py phone_login_complete: if the DuplicateKeyError fallback find_one returns None, user['user_id'] raises a TypeError (500)",
+    "Mailer correctly skips @hp.pusatgrosirsidoarjo.com addresses"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter79_phone_login.py", "/app/backend/tests/iter79_phone_change_probe.py"],
+  "success_rate": {"backend": "86% (12/14)", "frontend": "90% (all flows work; has_password label wrong in same session)"},
+  "seed_data_creation": "Created 4 TEST_ phone users (user_84a2ee2f3fb2, user_b3f13349b80b, user_9def22c14c12, user_9828e563d1a0) and deleted them by id along with their notifications and activity_logs. The 'Uji HP' account was not changed.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Use fresh random 0813xxxxxxxx numbers because of the 5/hour per-number limit. Run with EXPO_PUBLIC_BACKEND_URL exported from frontend/.env. Grant geolocation in Playwright. After the fix, the probe script should print SAME_AS_A: False (or the complete step should be rejected).",
+  "rca_of_issue": "Takeover: a phone-only account's unique email is derived from the signup phone and is not updated when the phone changes. The DuplicateKeyError fallback in /complete looks the user up by that email instead of by verified phone, so the old number keeps working as a login for the account."
+}
