@@ -11,6 +11,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from pymongo import ReturnDocument
 
+import biteship
 import history
 import storage
 
@@ -496,6 +497,7 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
         if body.status == "cancelled":
             await release_voucher(order_id)
             await restock_once(db, order_id)
+            await biteship.cancel_hook(order_id)  # also cancel the booked courier
         if body.status == "completed":
             await count_sold_once(db, order_id)
         label = {"processing": "sedang diproses", "shipped": "sedang dikirim", "completed": "selesai", "cancelled": "dibatalkan"}[body.status]

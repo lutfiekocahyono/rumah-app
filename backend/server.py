@@ -41,6 +41,7 @@ import shipping
 import support
 import branches
 import geo
+import biteship
 import storage
 from pricing import migrate_global, price_matrix, price_tiers, unit_price
 from pymongo import ReturnDocument
@@ -371,6 +372,7 @@ class CheckoutIn(BaseModel):
     store_id: Optional[str] = None
     courier: str = "pickup"
     destination_id: Optional[int] = None
+    address_id: Optional[str] = None  # saved address with a map pin -> Biteship rates
     expected_shipping_cost: Optional[int] = Field(default=None, ge=0)  # cost the buyer saw; order is refused if the fresh quote differs
     destination_label: str = Field(default="", max_length=200)
 
@@ -410,6 +412,7 @@ class Order(BaseModel):
     pickup_code: Optional[str] = None  # shown by the buyer at the counter
     expires_at: Optional[datetime] = None  # COD pickup: auto-cancel time if the store has not processed it
     ready_at: Optional[datetime] = None  # pickup order marked "Siap diambil"
+    biteship: Optional[dict] = None  # courier booking & tracking (Biteship)
     created_at: datetime
 
 
@@ -1241,7 +1244,8 @@ async def checkout(body: CheckoutIn, background: BackgroundTasks, owner: str = D
     store = await db.stores.find_one({"store_id": store_id, "status": "active"})
     if not store:
         raise HTTPException(status_code=400, detail="Toko tidak aktif")
-    options = await SHIP_QUOTE(store, body.destination_id, [{"product_id": i.product_id, "quantity": i.quantity} for i in cart.items])
+    addr = await SHIP_ADDR(owner, body.address_id)
+    options, ship_grams = await SHIP_QUOTE(store, addr, [{"product_id": i.product_id, "quantity": i.quantity} for i in cart.items], cart.subtotal)
     courier = next((c for c in options if c["code"] == body.courier), None)
     if not courier:
         raise HTTPException(status_code=409, detail="Kurir yang dipilih tidak tersedia lagi. Tarif ongkir sudah dimuat ulang, silakan pilih kurir lagi.")
@@ -1294,10 +1298,12 @@ async def checkout(body: CheckoutIn, background: BackgroundTasks, owner: str = D
         "voucher_code": vcode,
         "total": total,
         "balance_used": balance_used,
-        "shipping": body.model_dump(exclude={"payment_method", "store_id", "courier", "voucher_code", "destination_id", "use_balance", "expected_shipping_cost"}),
+        "shipping": {**body.model_dump(exclude={"payment_method", "store_id", "courier", "voucher_code", "destination_id", "use_balance", "expected_shipping_cost", "address_id"}),
+                     **({"lat": addr.get("lat"), "lng": addr.get("lng"), "postal_code": addr.get("postal_code", "")} if addr and courier["code"] != "pickup" else {})},
+        "ship_weight_grams": ship_grams,
         "store_id": store_id,
         "store_name": store["name"],
-        "courier": {k: courier.get(k) for k in ("code", "name", "cost", "eta", "source")},
+        "courier": {k: courier.get(k) for k in ("code", "name", "cost", "eta", "source", "company", "type", "instant", "test") if k in courier},
         **({"pickup_code": await _unique_pickup_code()} if courier["code"] == "pickup" else {}),
         "tracking_number": "",
         "status_history": [{"status": status0, "at": datetime.now(timezone.utc), "note": "Pesanan dibuat" + (" (dibayar dengan saldo)" if pay_method == "saldo" else "")}],
@@ -1323,6 +1329,8 @@ async def checkout(body: CheckoutIn, background: BackgroundTasks, owner: str = D
             await support.credit(db, user_id, balance_used, "return", order_doc["order_id"], "Saldo dikembalikan, pembayaran gagal dibuat")
         raise
     await db.orders.insert_one(order_doc)
+    if status0 == "paid":
+        background.add_task(BS_BOOK, order_doc["order_id"])  # paid with balance -> order the courier now
     await _track(owner, [p["category"] for p in await db.products.find(
         {"product_id": {"$in": [i.product_id for i in cart.items]}}, {"category": 1}).to_list(500)], weight=3)
     await seller.adjust_stock(db, order_doc, -1)
@@ -1380,6 +1388,9 @@ async def refresh_order(order_id: str, owner: str = Depends(get_owner)):
             d["status"] = new
             if new in RELEASE_STATUSES:
                 await _release_voucher(order_id)
+            if new == "paid":
+                await BS_BOOK(order_id)
+                d = await db.orders.find_one({"order_id": order_id}, {"_id": 0})
     return _order_out(d)
 
 
@@ -1393,12 +1404,14 @@ async def midtrans_notification(request: Request):
         return {"ok": True}
     if int(float(p.get("gross_amount", 0))) != order["total"] - order.get("balance_used", 0):
         raise HTTPException(status_code=400, detail="Amount mismatch")
-    if order["status"] != "paid":
+    if order["status"] == "pending":  # never move a paid/booked/shipped order back
         new = payments.midtrans_map(p)
         await db.orders.update_one({"order_id": p["order_id"]}, {"$set": {
             "status": new, "payment_raw": p, "updated_at": datetime.now(timezone.utc)}})
         if new in RELEASE_STATUSES:
             await _release_voucher(p["order_id"])
+        if new == "paid":
+            await BS_BOOK(p["order_id"])
     return {"ok": True}
 
 
@@ -1412,12 +1425,14 @@ async def xendit_callback(request: Request, x_callback_token: Optional[str] = He
         return {"ok": True}
     if int(p.get("amount", 0)) != order["total"] - order.get("balance_used", 0):
         raise HTTPException(status_code=400, detail="Amount mismatch")
-    if order["status"] != "paid":
+    if order["status"] == "pending":
         new = payments.xendit_map(p.get("status"))
         await db.orders.update_one({"order_id": p["external_id"]}, {"$set": {
             "status": new, "payment_raw": p, "updated_at": datetime.now(timezone.utc)}})
         if new in RELEASE_STATUSES:
             await _release_voucher(p["external_id"])
+        if new == "paid":
+            await BS_BOOK(p["external_id"])
     return {"ok": True}
 
 
@@ -1476,6 +1491,7 @@ async def admin_order_status(order_id: str, body: OrderStatusIn, _=Depends(requi
     if body.status == "cancelled":
         await _release_voucher(order_id)
         await seller.restock_once(db, order_id)
+        await biteship.cancel_hook(order_id)
     if body.status == "completed":
         await seller.count_sold_once(db, order_id)
     await db.orders.update_one({"order_id": order_id}, {"$push": {"status_history": {"status": body.status, "at": datetime.now(timezone.utc), "note": "Admin"}}})
@@ -1588,7 +1604,8 @@ payments.register_settings(api, db, require_admin)
 branches.register(api, db, get_owner, seller)
 geo.register(api, get_current_user)
 
-SHIP_QUOTE, SHIP_ORIGIN = shipping.register(api, db, require_admin, get_owner, seller.OFFICIAL_IDS, seller.couriers_of)
+BS_RATES, BS_BOOK = biteship.register(api, db, require_admin, get_current_user, get_optional_user, ACCT["notify_user"])
+SHIP_QUOTE, SHIP_ORIGIN, SHIP_ADDR = shipping.register(api, db, require_admin, get_owner, seller.OFFICIAL_IDS, seller.couriers_of, BS_RATES)
 product_editor.register(api, db, get_current_user=get_current_user, log_activity=ACCT["log_activity"], origin_label=SHIP_ORIGIN)
 history.register(api, db, get_current_user)
 accurate.register(api, db, require_admin)

@@ -10,6 +10,7 @@ import QRCode from "react-native-qrcode-svg";
 import { colors, fontSize, radius, spacing, formatIDR } from "@/src/theme";
 import { api, ORDER_STATUS_LABEL, type Order } from "@/src/api";
 import { OrderTracking } from "@/src/components/order-tracking";
+import { ShipmentCard } from "@/src/components/shipment-card";
 import { fmtDate } from "@/src/utils/date";
 import { useStore } from "@/src/store-context";
 
@@ -112,6 +113,7 @@ export default function OrderDetail() {
         {err ? <Text style={styles.err}>{err}</Text> : null}
 
         <OrderTracking order={order} />
+        <ShipmentCard order={order} />
         {order.status === "shipped" ? (
           <Pressable testID="confirm-received-btn" style={styles.primaryBtn} disabled={checking} onPress={async () => {
             setChecking(true);

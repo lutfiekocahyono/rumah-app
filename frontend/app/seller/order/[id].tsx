@@ -8,6 +8,7 @@ import { colors, fontSize, radius, spacing, formatIDR } from "@/src/theme";
 import { api, ORDER_STATUS_LABEL, type Order } from "@/src/api";
 import { ScreenHeader } from "@/src/components/screen-header";
 import { OrderTracking } from "@/src/components/order-tracking";
+import { ShipmentCard } from "@/src/components/shipment-card";
 import { ConfirmDialog } from "@/src/components/confirm-dialog";
 import { adminStyles, Card, Field, PrimaryButton } from "@/src/components/admin-form";
 import { fmtDate } from "@/src/utils/date";
@@ -47,6 +48,7 @@ export default function SellerOrderDetail() {
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: insets.bottom + spacing["2xl"] }} keyboardShouldPersistTaps="handled">
         <Text style={styles.status} testID="so-status">{ORDER_STATUS_LABEL[s]}</Text>
         <OrderTracking order={order} />
+        <ShipmentCard order={order} canBook />
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
           {order.user_id ? (
             <View style={{ flex: 1 }}>

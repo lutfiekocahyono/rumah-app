@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { View, Text, StyleSheet, Pressable, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,8 +7,7 @@ import Icon from "@react-native-vector-icons/ionicons";
 import { colors, fontSize, radius, spacing, formatIDR } from "@/src/theme";
 import { useCart } from "@/src/cart-context";
 import { useAuth } from "@/src/auth-context";
-import { api, type Address, type Courier, type Destination, type PaymentMethod } from "@/src/api";
-import { DestinationSearch } from "@/src/components/destination-search";
+import { api, type Address, type Courier, type PaymentMethod } from "@/src/api";
 import { BranchSwitcher } from "@/src/components/branch-switcher";
 import { useStore } from "@/src/store-context";
 import { co } from "@/src/components/checkout/styles";
@@ -18,11 +17,6 @@ import { BalanceSection, PaymentSection, type PayAvail } from "@/src/components/
 import { CourierList } from "@/src/components/checkout/courier-list";
 import * as WebBrowser from "expo-web-browser";
 
-// "GUBENG, GUBENG, SURABAYA, JAWA TIMUR, 60281" -> "Surabaya"
-const cityFromLabel = (label: string) => {
-  const parts = label.split(",").map((s) => s.trim());
-  return parts.length >= 3 ? parts[2].toLowerCase().replace(/\b\w/g, (ch) => ch.toUpperCase()) : null;
-};
 const pinOf = (a?: Address) => (a && a.lat != null && a.lng != null ? { lat: a.lat, lng: a.lng } : null);
 
 export default function Checkout() {
@@ -41,7 +35,6 @@ export default function Checkout() {
   const [cityIsBuyers, setCityIsBuyers] = useState(false); // default "Sidoarjo" must not count as the buyer's area
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [addrId, setAddrId] = useState("");
-  const [dest, setDest] = useState<Destination | null>(null);
   const pickAddress = (a: Address) => {
     setAddrId(a.address_id);
     setFullName(a.recipient);
@@ -49,18 +42,11 @@ export default function Checkout() {
     setAddress(`${a.address}${a.postal_code ? `, ${a.postal_code}` : ""}`);
     setCity(a.city);
     setCityIsBuyers(true);
-    // Saved shipping area -> rates appear immediately, no search needed
-    setDest(a.destination_id ? { id: a.destination_id, label: a.destination_label ?? "" } : null);
   };
   useEffect(() => {
     if (!user) return;
     api.addresses().then((l) => { setAddresses(l); const d = l.find((a) => a.is_default) ?? l[0]; if (d) pickAddress(d); }).catch(() => {});
   }, [user]);
-  const pickDest = (d: Destination | null) => {
-    setDest(d);
-    const c = d ? cityFromLabel(d.label) : null;
-    if (c) setCity(c);
-  };
 
   // --- payment ---
   const [method, setMethod] = useState<PaymentMethod>("cod");
@@ -79,21 +65,20 @@ export default function Checkout() {
   const itemCount = items.reduce((t, i) => t + i.quantity, 0);
   const [couriers, setCouriers] = useState<Courier[]>([]);
   const [courier, setCourier] = useState("");
-  const [autoShip, setAutoShip] = useState(false);
   const [ratesKey, setRatesKey] = useState(0);
   const [ratesLoading, setRatesLoading] = useState(false);
-  const searchDest = useCallback(async (q: string) => { const r = await api.destinations(q); setAutoShip(r.auto); return r.data; }, []);
-  useEffect(() => { api.shippingStatus().then((r) => setAutoShip(r.auto)).catch(() => {}); }, []);
-  const autoPickFor = useRef<number | null>(null); // destination we already auto-picked the cheapest courier for
+  const pinned = !!pinOf(addresses.find((a) => a.address_id === addrId));
+  const autoPickFor = useRef<string | null>(null); // address we already auto-picked the cheapest courier for
   useEffect(() => {
     let stale = false; // ignore late responses after the destination changed again
     setRatesLoading(true);
-    api.shippingRates(storeId, dest?.id).then((l) => {
+    const dest = pinned ? addrId : null; // Biteship needs the address pin
+    api.shippingRates(storeId, dest).then((l) => {
       if (stale) return;
       setCouriers(l);
       const shippable = l.filter((x) => x.code !== "pickup" && x.active !== false);
-      const freshDest = !!dest && autoPickFor.current !== dest.id;
-      if (dest) autoPickFor.current = dest.id;
+      const freshDest = !!dest && autoPickFor.current !== dest;
+      if (dest) autoPickFor.current = dest;
       setCourier((c) => {
         // After a new destination is picked, choose the cheapest delivery courier; on a reload keep the buyer's choice
         if (freshDest && shippable.length && payAvail.midtrans) return shippable.reduce((a, b) => (b.cost < a.cost ? b : a)).code;
@@ -101,7 +86,7 @@ export default function Checkout() {
       });
     }).catch(() => {}).finally(() => { if (!stale) setRatesLoading(false); });
     return () => { stale = true; };
-  }, [storeId, dest, ratesKey, payAvail.midtrans]);
+  }, [storeId, addrId, pinned, ratesKey, payAvail.midtrans]);
 
   // COD only for "Ambil di toko"; courier delivery must be paid online
   const isPickup = courier === "pickup";
@@ -131,18 +116,6 @@ export default function Checkout() {
     return "";
   };
 
-  // Remember the shipping area on the saved address so next checkout quotes instantly
-  const rememberArea = () => {
-    const picked = addresses.find((a) => a.address_id === addrId);
-    if (!picked || !dest || picked.destination_id === dest.id) return;
-    const parts = dest.label.split(",").map((s) => s.trim());
-    const areaPostal = parts.length >= 5 && /^\d{5}$/.test(parts[4]) ? parts[4] : picked.postal_code;
-    api.saveAddress({
-      label: picked.label, recipient: picked.recipient, phone: picked.phone, address: picked.address, is_default: picked.is_default,
-      city: cityFromLabel(dest.label) ?? picked.city, postal_code: areaPostal, destination_id: dest.id, destination_label: dest.label,
-    }, picked.address_id).catch(() => {});
-  };
-
   const submit = async () => {
     const v = validate();
     setErr(v);
@@ -153,10 +126,9 @@ export default function Checkout() {
         full_name: fullName, phone, address: isPickup ? "" : address, city: isPickup ? "" : city,
         payment_method: toPay === 0 && balanceUsed > 0 ? "saldo" : method, use_balance: useBalance, voucher_code: voucher?.code,
         store_id: storeId, courier, expected_shipping_cost: shipCost,
-        destination_id: isPickup ? null : dest?.id ?? null, destination_label: isPickup ? "" : dest?.label ?? "",
+        address_id: isPickup || !pinned ? null : addrId,
       });
       await refresh();
-      rememberArea();
       router.replace(`/order/${order.order_id}` as any);
       if (order.payment_url) await WebBrowser.openBrowserAsync(order.payment_url);
     } catch (e: any) {
@@ -219,14 +191,12 @@ export default function Checkout() {
         <Text style={[co.section, co.sectionGap]}>Toko & Kurir</Text>
         <View style={co.card} testID="checkout-couriers">
           <Text style={co.paySub}>Dikirim dari: {items[0]?.store_name ?? "-"}</Text>
-          <BranchSwitcher storeId={storeId} items={items} area={dest?.label || (cityIsBuyers ? city : "")} pin={pinOf(addresses.find((a) => a.address_id === addrId))} pickup={isPickup} onMove={moveBranch} />
-          {autoShip && !isPickup ? (
-            <View style={{ gap: 4 }}>
-              <Text style={co.paySub}>Kecamatan tujuan (untuk ongkir otomatis JNE / J&T / SiCepat)</Text>
-              <DestinationSearch testID="co-dest" search={searchDest} value={dest} onPick={pickDest} />
-            </View>
+          <BranchSwitcher storeId={storeId} items={items} area={cityIsBuyers ? city : ""} pin={pinOf(addresses.find((a) => a.address_id === addrId))} pickup={isPickup} onMove={moveBranch} />
+          {!pinned ? (
+            <Text style={co.paySub} testID="co-need-pin">
+              {user ? "Pilih alamat tersimpan yang punya pin peta untuk melihat kurir instan (Gojek, Grab, Lalamove) dan reguler beserta ongkirnya." : "Masuk dan simpan alamat dengan pin peta untuk melihat kurir instan & reguler."}
+            </Text>
           ) : null}
-          {autoShip && !dest && !isPickup ? <Text style={co.paySub}>Pilih kecamatan tujuan dulu; sementara tampil tarif standar.</Text> : null}
           <CourierList couriers={couriers} selected={courier} onPick={setCourier} />
         </View>
 

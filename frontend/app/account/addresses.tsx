@@ -8,7 +8,6 @@ import { api, type Address, type AddressInput } from "@/src/api";
 import { ScreenHeader } from "@/src/components/screen-header";
 import { ConfirmDialog } from "@/src/components/confirm-dialog";
 import { adminStyles, Card, Field, PrimaryButton, ToggleRow } from "@/src/components/admin-form";
-import { DestinationSearch } from "@/src/components/destination-search";
 import { LocationPicker } from "@/src/components/location-picker";
 
 const EMPTY: AddressInput = { label: "Rumah", recipient: "", phone: "", address: "", city: "Sidoarjo", postal_code: "", lat: null, lng: null, is_default: false };
@@ -29,9 +28,6 @@ export default function Addresses() {
   useEffect(() => { void load(); }, [load]);
 
   const set = (p: Partial<AddressInput>) => setForm((f) => (f ? { ...f, ...p } : f));
-  const [autoShip, setAutoShip] = useState(false);
-  useEffect(() => { api.shippingStatus().then((r) => setAutoShip(r.auto)).catch(() => {}); }, []);
-  const searchDest = useCallback(async (q: string) => (await api.destinations(q)).data, []);
 
   const save = async () => {
     if (!form) return;
@@ -69,22 +65,6 @@ export default function Addresses() {
             <Field testID="addr-phone" label="No. HP penerima" value={form.phone} onChangeText={(t) => set({ phone: t })} keyboardType="phone-pad" />
             <Field testID="addr-address" label="Alamat lengkap" value={form.address} onChangeText={(t) => set({ address: t })} multiline />
             <Field testID="addr-city" label="Kota / Kabupaten" value={form.city} onChangeText={(t) => set({ city: t })} />
-            {autoShip ? (
-              <View style={{ gap: 4 }}>
-                <Text style={styles.fieldLabel}>Area tujuan ongkir (kelurahan / kecamatan)</Text>
-                <DestinationSearch testID="addr-dest" search={searchDest}
-                  value={form.destination_id ? { id: form.destination_id, label: form.destination_label ?? "" } : null}
-                  onPick={(d) => {
-                    const parts = d?.label.split(",").map((s) => s.trim()) ?? [];
-                    set({
-                      destination_id: d?.id ?? null, destination_label: d?.label ?? "",
-                      ...(parts.length >= 3 ? { city: parts[2].toLowerCase().replace(/\b\w/g, (ch) => ch.toUpperCase()) } : {}),
-                      ...(parts.length >= 5 && /^\d{5}$/.test(parts[4]) ? { postal_code: parts[4] } : {}),
-                    });
-                  }} />
-                <Text style={adminStyles.muted}>Disimpan supaya ongkir langsung muncul saat checkout.</Text>
-              </View>
-            ) : null}
             <LocationPicker testID="addr-pin" label="Pin lokasi pengiriman" required={!editId}
               value={form.lat != null && form.lng != null ? { lat: form.lat, lng: form.lng } : null} onChange={(p) => set(p)} />
             <Field testID="addr-postal" label="Kode pos (opsional)" value={form.postal_code} onChangeText={(t) => set({ postal_code: t })} keyboardType="number-pad" />
@@ -112,14 +92,6 @@ export default function Addresses() {
                 <Text style={styles.areaText}>Pin lokasi terpasang</Text>
               </View>
             ) : <Text style={adminStyles.muted} testID={`addr-nopin-${a.address_id}`}>⚠ Pin lokasi belum dipasang — ketuk Ubah untuk menambahkan</Text>}
-            {a.destination_id ? (
-              <View style={styles.areaRow} testID={`addr-area-${a.address_id}`}>
-                <Icon name="navigate-outline" size={14} color={colors.success} />
-                <Text style={styles.areaText} numberOfLines={1}>Area ongkir: {a.destination_label}</Text>
-              </View>
-            ) : autoShip ? (
-              <Text style={adminStyles.muted}>⚠ Belum ada area ongkir — ketuk Ubah untuk menambahkan</Text>
-            ) : null}
             <View style={styles.actions}>
               <Pressable testID={`addr-edit-${a.address_id}`} hitSlop={8} style={styles.action} onPress={() => {
                 const { address_id: _id, user_id: _u, created_at: _c, ...rest } = a as Address & { user_id?: string; created_at?: string };

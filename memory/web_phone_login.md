@@ -32,3 +32,32 @@ Semua permintaan memakai header `X-Guest-Id: <id tamu>` (agar keranjang & wishli
 - Hapus item "Daftar Toko" dari Admin Panel.
 - Tambahkan "Daftar Toko" (ikon list) sebagai item KEDUA di bagian "Toko" halaman Akun, tepat setelah "Buka Toko", hanya untuk role `admin` (Super Admin). Tautan ke halaman Daftar Toko (GET /api/admin/stores, tidak berubah).
 - Urutan bagian "Toko" untuk Super Admin: 1) Buka Toko, 2) Daftar Toko, 3) Toko PGS Sidoarjo, 4) Alamat & Kontak Toko.
+
+# Pengiriman Biteship (menggantikan RajaOngkir)
+Server sudah memakai Biteship. Website hanya perlu mengikuti alur berikut (sama dengan aplikasi HP).
+
+## Checkout
+- Pencarian "kecamatan tujuan" RajaOngkir DIHAPUS (endpoint /api/shipping/destinations & /api/shipping/status sudah tidak ada).
+- Ongkir dihitung dari pin cabang ke **pin alamat tersimpan** pembeli: `POST /api/shipping/rates` body `{ "store_id": "...", "address_id": "<id alamat yang punya pin>" }`.
+  - Tanpa `address_id` (tamu / alamat tanpa pin) → hanya "Ambil di toko" + kurir milik toko + tarif manual. Tampilkan ajakan "Pilih alamat tersimpan yang punya pin peta untuk melihat kurir instan & reguler".
+  - Balasan berisi daftar kurir: `{ code, name, cost, eta, source, company, type, instant, test }`. Kurir Biteship ber-`source: "biteship"`, `code` seperti `bs:gojek:instant`, `bs:jne:reg`.
+  - Kelompokkan tampilan: (1) Ambil di toko / kurir toko, (2) "Kurir instan (hari ini)" = `instant: true` (Gojek, Grab, Lalamove), (3) "Kurir reguler" (JNE, J&T, SiCepat, AnterAja).
+  - Jika ada kurir dengan `test: true` tampilkan catatan "Mode uji pengiriman: ongkir masih simulasi dan kurir tidak benar-benar dipesan."
+- `POST /api/checkout`: kirim `address_id` (sama dengan yang dipakai saat minta ongkir) + `courier` (code) + `expected_shipping_cost`. `destination_id`/`destination_label` tidak dipakai lagi.
+
+## Setelah dibayar
+- Server memesan kurir otomatis saat pesanan menjadi `paid` (Midtrans/Xendit/saldo). Status pesanan → `processing`, nomor resi otomatis di `tracking_number`, data di `order.biteship`.
+- Saat kurir mengambil paket, status pesanan otomatis → `shipped`.
+
+## Lacak pengiriman (Detail Pesanan pembeli, Seller Center, Admin)
+- `GET /api/orders/{order_id}/shipment` → `{ mode, status, status_label, waybill_id, driver_name, driver_phone, link, history:[{status, note, at}], error }`. Tampilkan kartu "Pengiriman <kurir>" + tombol "Perbarui status". Jika `mode: "test"` tampilkan label "Mode uji".
+- Seller Center & Admin: bila pemesanan kurir gagal (`error` terisi, pesanan masih `paid`) tampilkan tombol "Pesan kurir sekarang" → `POST /api/orders/{order_id}/shipment/book`.
+
+## Admin → Pengaturan Pengiriman (Biteship)
+- `GET /api/admin/biteship` → `{ configured, key_hint, enabled, mode: "test"|"live", couriers, all_couriers, key_status, webhook_path }`.
+- `PUT /api/admin/biteship` body `{ enabled, couriers: [...], api_key?: string|null }` (null = tidak diubah, "" = hapus kunci → kembali mode uji). `POST /api/admin/biteship/verify` cek kunci.
+- Tampilkan URL webhook = `<alamat server><webhook_path>` untuk ditempel di dashboard Biteship (event order.status).
+- Berat rata-rata per barang tetap di `GET/PUT /api/admin/shipping-settings` `{ enabled, default_weight_grams, origins }`.
+- Halaman Alamat: hapus isian "Area tujuan ongkir"; cukup pin peta.
+- Pembatalan: saat toko/admin membatalkan pesanan, server otomatis membatalkan kurir Biteship (status pengiriman → "Pengiriman dibatalkan"). Tidak ada perubahan yang perlu dibuat di website.
+- Kartu pengiriman: tampilkan tombol "Perbarui status" juga saat kurir masih dipesan (agar tidak macet di "Kurir sedang dipesan…").

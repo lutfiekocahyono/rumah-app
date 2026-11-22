@@ -360,7 +360,12 @@ export const api = {
   sellerReport: () => req<Report>("/seller/report"),
   adminReport: () => req<{ all: Report; stores: (Report & { store_id: string; name: string })[] }>("/admin/report"),
   shippingSettings: () => req<ShippingSettings>("/admin/shipping-settings"),
-  verifyShippingKey: () => req<ShippingSettings>("/admin/shipping/verify-key", { method: "POST" }),
+  biteshipSettings: () => req<BiteshipSettings>("/admin/biteship"),
+  saveBiteship: (b: { enabled: boolean; couriers: string[]; api_key?: string | null }) =>
+    req<BiteshipSettings>("/admin/biteship", { method: "PUT", body: JSON.stringify(b) }),
+  verifyBiteship: () => req<BiteshipSettings>("/admin/biteship/verify", { method: "POST" }),
+  orderShipment: (order_id: string) => req<Shipment>(`/orders/${order_id}/shipment`),
+  bookShipment: (order_id: string) => req<Shipment>(`/orders/${order_id}/shipment/book`, { method: "POST" }),
   paymentSettings: () => req<PaymentSettings>("/admin/payment-settings"),
   savePaymentSettings: (b: { enabled: boolean; production: boolean; server_key: string | null; client_key: string }) =>
     req<PaymentSettings>("/admin/payment-settings", { method: "PUT", body: JSON.stringify(b) }),
@@ -376,13 +381,10 @@ export const api = {
   moveCart: (from_store_id: string, to_store_id: string) =>
     req<{ moved: number; skipped: string[] }>("/cart/move", { method: "POST", body: JSON.stringify({ from_store_id, to_store_id }) }),
   paymentMethods: () => req<{ midtrans: boolean; xendit: boolean; cod: boolean; midtrans_sandbox: boolean }>("/payments/methods"),
-  saveShippingSettings: (s: Omit<ShippingSettings, "configured" | "key_hint"> & { api_key?: string | null }) =>
+  saveShippingSettings: (s: ShippingSettings) =>
     req<ShippingSettings>("/admin/shipping-settings", { method: "PUT", body: JSON.stringify(s) }),
-  adminDestinations: (q: string) => req<Destination[]>(`/admin/shipping/destinations?q=${encodeURIComponent(q)}`),
-  shippingStatus: () => req<{ auto: boolean }>("/shipping/status"),
-  destinations: (q: string) => req<{ auto: boolean; data: Destination[] }>(`/shipping/destinations?q=${encodeURIComponent(q)}`),
-  shippingRates: (store_id: string, destination_id?: number | null) =>
-    req<Courier[]>("/shipping/rates", { method: "POST", body: JSON.stringify({ store_id, destination_id: destination_id ?? null }) }),
+  shippingRates: (store_id: string, address_id?: string | null) =>
+    req<Courier[]>("/shipping/rates", { method: "POST", body: JSON.stringify({ store_id, address_id: address_id || null }) }),
 
   // saldo, komplain & refund, chat
   wallet: () => req<Wallet>("/wallet"),
@@ -498,11 +500,16 @@ export type ShopPage = Store & { banner: string; featured: Product[]; featured_m
 export type StoreAppearance = { store_id: string; name: string; city: string; banner: string; logo: string; description: string; phone: string; address: string; pickup_hours: string; lat: number | null; lng: number | null; featured: { product_id: string; name: string; image: string }[] };
 export type StoreInput = { name: string; description: string; city: string; phone: string; logo: string; address?: string; pickup_hours?: string };
 export type SellerProductInput = { name: string; description: string; category: string; price: number; original_price: number; stock: number; images: string[] };
-export type Courier = { code: string; name: string; cost: number; eta: string; active: boolean; source?: "auto" | "manual" };
+export type Courier = { code: string; name: string; cost: number; eta: string; active: boolean; source?: "biteship" | "manual"; company?: string; instant?: boolean; test?: boolean };
 export type Destination = { id: number; label: string };
 export type PaymentSettings = { configured: boolean; key_hint: string; client_key: string; enabled: boolean; production: boolean; key_status?: KeyStatus | null; ready: boolean };
 export type KeyStatus = { state: "valid" | "invalid" | "limited" | "unknown"; message: string; checked_at: string };
-export type ShippingSettings = { configured: boolean; key_hint: string; enabled: boolean; default_weight_grams: number; origins: Record<string, Destination>; key_status?: KeyStatus | null };
+export type ShippingSettings = { enabled: boolean; default_weight_grams: number; origins: Record<string, Destination> };
+export type BiteshipSettings = { configured: boolean; key_hint: string; enabled: boolean; mode: "live" | "test"; couriers: string[]; all_couriers: string[]; key_status?: KeyStatus | null; webhook_path: string };
+export type Shipment = {
+  mode?: "live" | "test"; order_id?: string; company?: string; type?: string; waybill_id?: string; status?: string; status_label?: string;
+  driver_name?: string; driver_phone?: string; link?: string; error?: string; history?: { status: string; note: string; at: string }[];
+};
 export type InventoryItem = { product_id: string; name: string; image: string; price: number; stock: number; own: boolean };
 export type Report = {
   revenue_completed: number; orders_completed: number; revenue_in_progress: number;
@@ -620,16 +627,16 @@ export type EditorContext = {
 export type CartItem = { key: string; variant_id?: string | null; variant_name?: string; min_order?: number; max_order?: number; product_id: string; quantity: number; name: string; price: number; base_price: number; original_price: number; image: string; stock: number; next_tier?: PriceTier | null; store_id: string; store_name: string };
 export type Cart = { items: CartItem[]; subtotal: number; savings: number; item_count: number; customer_type: CustomerType };
 export type PaymentMethod = "midtrans" | "xendit" | "cod" | "saldo";
-export type CheckoutPayload = { full_name: string; phone: string; address: string; city: string; payment_method: PaymentMethod; use_balance?: boolean; voucher_code?: string; store_id: string; courier: string; destination_id?: number | null; expected_shipping_cost?: number; destination_label?: string };
+export type CheckoutPayload = { full_name: string; phone: string; address: string; city: string; payment_method: PaymentMethod; use_balance?: boolean; voucher_code?: string; store_id: string; courier: string; destination_id?: number | null; address_id?: string | null; expected_shipping_cost?: number; destination_label?: string };
 export type OrderItem = { product_id: string; name: string; price: number; quantity: number; image: string; variant_id?: string | null; variant_name?: string };
 export type Order = {
   order_id: string; user_id?: string | null; items: OrderItem[]; subtotal: number; shipping_cost: number; discount?: number; voucher_code?: string | null; total: number;
   shipping: Record<string, string>; status: "pending" | "paid" | "expired" | "failed" | "cod" | "processing" | "shipped" | "completed" | "cancelled"; payment_method: PaymentMethod;
   payment_url?: string | null; customer_type: CustomerType; created_at: string;
-  store_id: string; store_name: string; courier?: { code: string; name: string; cost: number; eta: string } | null;
+  store_id: string; store_name: string; courier?: { code: string; name: string; cost: number; eta: string; source?: string; instant?: boolean; test?: boolean } | null;
   tracking_number: string; status_history: { status: Order["status"]; at: string; note: string }[];
   balance_used?: number; refunded?: number; complaint_id?: string | null;
-  expires_at?: string | null; ready_at?: string | null; pickup_code?: string | null;
+  expires_at?: string | null; ready_at?: string | null; pickup_code?: string | null; biteship?: Shipment | null;
 };
 export type AdminStats = { orders_today: number; revenue_today: number; need_action: number; waiting_payment: number; customers: number; products: number };
 export const ORDER_STATUS_LABEL: Record<Order["status"], string> = {

@@ -1,0 +1,43 @@
+{
+  "summary": "Biteship shipping in TEST MODE (replacing RajaOngkir) tested backend + frontend. Backend 19/19 pytest pass: pinned-address rates (pickup + 8 bs:* couriers, source biteship, test true, manual jne/jnt/sicepat replaced), no address -> manual only, address without a pin -> 400, admin GET/PUT /api/admin/biteship (lalamove toggle, empty/bogus couriers 400, enabled=false -> manual only, fake key -> live/invalid then removed with api_key '' -> test, non-admin 403/401), webhook (empty body 200, unknown order 200, wrong token 404), checkout 409 on expected_shipping_cost mismatch, saldo checkout -> auto-booked (processing, TEST waybill, test-<id>, note 'dipesan otomatis (mode uji)', lat/lng saved), shipment access (owner/admin/owning store admin 200; no auth/other user/other branch admin 404), rebook on processing -> 400 and no new booking, backdating booked_at 7 min -> picked + order shipped (1 shipped history entry, no duplicates when called again), 25 min -> delivered, pickup+COD regression OK, COD + Biteship courier -> 400. A 10-way concurrent rebook probe in test mode booked only once. Frontend (375x667, geolocation granted) all flows passed: checkout groups 'Kurir instan (hari ini)'/'Kurir reguler' with all co-courier-bs:* + co-ship-test, no kecamatan search; saldo checkout with GoSend Instant goes to /order/<id> with ShipmentCard (status/waybill/refresh); refresh after backdating shows 'Paket diambil kurir' and list shows 'Dikirim'; seller (sidoarjo) and admin order detail show ShipmentCard; /admin/shipping shows bs-mode-test, key, 7 courier toggles, save (persisted and restored), webhook URL, ship-weight; short key rejected on the client; user without pin sees co-need-pin and manual couriers; pickup+COD UI checkout OK; addresses form has no 'Area tujuan ongkir' and saving with the GPS pin works. Issues found are code-level risks: Midtrans/Xendit callbacks can set an auto-booked order back to 'paid', a race in rebook, and cancelling an order does not cancel the Biteship booking.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/payments/midtrans/notification and POST /api/payments/xendit/callback", "issue": "Guard is `if order['status'] != 'paid'`. A paid courier order is auto-booked right away and moves to 'processing' (later 'shipped'). Any later or repeated notification (Midtrans sends capture then settlement, and retries) then overwrites the status back to 'paid', or to 'cancelled'/'expired'. BS_BOOK then returns the existing booking, so the order stays stuck at 'paid' while the courier is already on the way. Reference: server.py:1407-1414 and 1428-1435. Not runtime-tested because Midtrans/Xendit are not active in preview.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/orders/{id}/shipment/book", "issue": "rebook() removes biteship_lock whenever biteship.order_id is not set yet, which includes while another booking is still in progress. In LIVE mode the Biteship call takes about 1 s, so a double tap or the store admin and super admin pressing at the same time can book two couriers. The test-mode probe booked only once because booking is instant there. Remove the lock only when biteship.error is set or the lock is stale. Reference: biteship.py:332"},
+      {"endpoint": "Seller/admin cancel of an order already booked with Biteship", "issue": "seller_order_status allows processing -> cancelled, but there is no Biteship cancel call (POST /v1/orders/{id}/cancel). In live mode the courier still comes. In test mode the simulated status keeps moving on to 'delivered' for the cancelled order (only the label; the order status is protected). Reference: seller.py:479, biteship.py (no cancel)"}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ShipmentCard", "issue": "If the buyer opens the order before the background booking has finished, booked=false shows 'Kurir sedang dipesan…'. The buyer gets no refresh button (canBook=false) and nothing polls, so the text stays until the page is reloaded. The same text also shows for cancelled orders that were never booked. Reference: src/components/shipment-card.tsx:22,36,61-69", "testID": "shipment-waiting", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/admin/shipping", "issues": ["bs-courier-* switch element is 40x20 (the row around it is tappable). Switch colours are an orange track with a teal thumb, which looks inconsistent"]},
+      {"screen": "/checkout", "issues": ["With saldo available and payAvail.midtrans false, the default stays 'Ambil di toko'. After picking a courier, co-online-required shows until 'Pakai saldo' is ticked. This works, but a hint to use saldo could help"]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter80_biteship.py", "/app/backend/tests/ui_iter80_helper.py", "/app/backend/tests/iter80_rebook_race_probe.py", "/app/test_reports/pytest/iter80_biteship.xml"],
+  "action_items": [
+    "HIGH: In Midtrans/Xendit callbacks only change status when the order is still 'pending' (or not in paid/processing/shipped/completed), so a repeated or late notification cannot move an auto-booked order back to 'paid'",
+    "In rebook(), do not unset biteship_lock unless biteship.error exists or the lock is older than ~2 min (prevents double courier booking in live mode)",
+    "When an order with a Biteship booking is cancelled (seller/admin), call Biteship cancel in live mode and stop the test-mode simulation",
+    "ShipmentCard: when status is paid and not booked, poll or refetch the shipment a few times (or show a refresh button to the buyer); show a different message for cancelled orders"
+  ],
+  "critical_code_review_comments": [
+    "book() uses an atomic lock (find_one_and_update on biteship_lock) and the existing order_id check, so it is idempotent for the normal paths: saldo background task, refresh_order, callbacks",
+    "refresh() in test mode moves the order to shipped once (IN_TRANSIT guard on paid/processing); verified there is no duplicate history",
+    "Rates cache (10 min) is cleared on admin save; live-mode price drift is handled by the 409 expected_shipping_cost check",
+    "Fernet-encrypted key is never returned (only key_hint); webhook uses compare_digest and re-reads from Biteship instead of trusting the body - good"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter80_biteship.py", "/app/backend/tests/ui_iter80_helper.py", "/app/backend/tests/iter80_rebook_race_probe.py"],
+  "success_rate": {"backend": "100% (19/19); 1 HIGH code-level issue in payment callbacks not runtime-testable", "frontend": "100% of requested flows"},
+  "seed_data_creation": "None kept. All TEST users/orders/addresses/wallets/notifications/activity created were deleted by id; pgs-9955 stock given back (213). Biteship settings restored to enabled + 7 couriers, no key (api_key_enc null, key_hint '').",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with -n 0. With xdist the admin-settings tests race the rates tests, and checkout reserves stock. Tests read EXPO_PUBLIC_BACKEND_URL from frontend/.env. The pytest teardown gives stock back and deletes test users/orders by id. UI: python tests/ui_iter80_helper.py create|clean (buyer A has a pin + saldo 5M, buyer B has no address). Set localStorage 'pgs_auth_token' and grant geolocation. Get tokens with curl (python urllib from the Playwright sandbox gets 403 from the edge). Do not use force-click on shipment-refresh when it sits under the fixed order footer: it clicks 'Daftar Pesanan' instead.",
+  "rca_of_issue": "Payment-callback regression: before Biteship, a paid order stayed 'paid' until the seller acted, so the `!= 'paid'` guard was enough. Now BS_BOOK moves the order to 'processing' straight away, so any later callback passes the guard and overwrites the status. Fix: change the guard to `order['status'] == 'pending'` (or not in a final/forward status set)."
+}
