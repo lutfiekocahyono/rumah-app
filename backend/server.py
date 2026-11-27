@@ -413,6 +413,7 @@ class Order(BaseModel):
     expires_at: Optional[datetime] = None  # COD pickup: auto-cancel time if the store has not processed it
     ready_at: Optional[datetime] = None  # pickup order marked "Siap diambil"
     biteship: Optional[dict] = None  # courier booking & tracking (Biteship)
+    store_point: Optional[dict] = None  # seller view: branch position for "Buka rute"
     created_at: datetime
 
 

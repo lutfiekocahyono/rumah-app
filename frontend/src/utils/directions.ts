@@ -14,3 +14,13 @@ export const openDirectionsByAddress = (address: string) => {
   const url = Platform.OS === "ios" ? `http://maps.apple.com/?daddr=${q}&dirflg=d` : google;
   Linking.openURL(url).catch(() => Linking.openURL(google));
 };
+
+type Pt = { lat: number; lng: number };
+/** Driving route from a start point (store branch) to a pin or, without a pin, an address text — one tap, no copying. */
+export const openRoute = (from: Pt | null, to: Pt | string) => {
+  const dest = typeof to === "string" ? encodeURIComponent(to) : `${to.lat},${to.lng}`;
+  const src = from ? `${from.lat},${from.lng}` : "";
+  const google = `https://www.google.com/maps/dir/?api=1${src ? `&origin=${src}` : ""}&destination=${dest}&travelmode=driving`;
+  const url = Platform.OS === "ios" ? `http://maps.apple.com/?${src ? `saddr=${src}&` : ""}daddr=${dest}&dirflg=d` : google;
+  Linking.openURL(url).catch(() => Linking.openURL(google));
+};

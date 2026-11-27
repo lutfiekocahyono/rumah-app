@@ -61,3 +61,10 @@ Server sudah memakai Biteship. Website hanya perlu mengikuti alur berikut (sama 
 - Halaman Alamat: hapus isian "Area tujuan ongkir"; cukup pin peta.
 - Pembatalan: saat toko/admin membatalkan pesanan, server otomatis membatalkan kurir Biteship (status pengiriman → "Pengiriman dibatalkan"). Tidak ada perubahan yang perlu dibuat di website.
 - Kartu pengiriman: tampilkan tombol "Perbarui status" juga saat kurir masih dipesan (agar tidak macet di "Kurir sedang dipesan…").
+
+# Pin di Pesanan (detail pesanan penjual)
+- `GET /api/seller/orders/{order_id}` sekarang juga mengembalikan `store_point: { lat, lng, name, exact }` (posisi cabang; `exact=false` = perkiraan tengah kota).
+- Pin pembeli ada di `order.shipping.lat` / `order.shipping.lng` (hanya bila pembeli checkout dengan alamat ber-pin).
+- Di kartu "Kirim ke": tampilkan peta mini (Leaflet/OSM) dengan titik Pembeli (oranye) & Toko (biru), zoom memuat keduanya, lalu tombol **"Buka rute"**:
+  `https://www.google.com/maps/dir/?api=1&origin=<toko lat,lng>&destination=<pembeli lat,lng>&travelmode=driving` (buka di tab baru).
+- Tanpa pin pembeli: sembunyikan peta, tampilkan "Pembeli tidak menyimpan pin peta — rute dicari dari alamat." dan tombol tetap membuka rute dengan destination = alamat teks (alamat, kota).

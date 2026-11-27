@@ -9,6 +9,7 @@ import { api, ORDER_STATUS_LABEL, type Order } from "@/src/api";
 import { ScreenHeader } from "@/src/components/screen-header";
 import { OrderTracking } from "@/src/components/order-tracking";
 import { ShipmentCard } from "@/src/components/shipment-card";
+import { BuyerRouteCard } from "@/src/components/buyer-route";
 import { ConfirmDialog } from "@/src/components/confirm-dialog";
 import { adminStyles, Card, Field, PrimaryButton } from "@/src/components/admin-form";
 import { fmtDate } from "@/src/utils/date";
@@ -80,7 +81,10 @@ export default function SellerOrderDetail() {
           {pickup ? (
             order.pickup_code ? <Text style={adminStyles.muted} testID="so-pickup-code">Kode ambil: <Text style={{ fontWeight: "700", color: colors.onSurface }}>{order.pickup_code}</Text> — cocokkan dengan pembeli sebelum menyerahkan barang</Text> : null
           ) : (
-            <Text style={adminStyles.muted}>{order.shipping.address}, {order.shipping.city}</Text>
+            <>
+              <Text style={adminStyles.muted}>{order.shipping.address}, {order.shipping.city}</Text>
+              <BuyerRouteCard order={order} />
+            </>
           )}
         </Card>
         {err ? <Text style={adminStyles.err} testID="so-error">{err}</Text> : null}

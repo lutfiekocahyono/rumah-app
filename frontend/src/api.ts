@@ -637,6 +637,7 @@ export type Order = {
   tracking_number: string; status_history: { status: Order["status"]; at: string; note: string }[];
   balance_used?: number; refunded?: number; complaint_id?: string | null;
   expires_at?: string | null; ready_at?: string | null; pickup_code?: string | null; biteship?: Shipment | null;
+  store_point?: { lat: number; lng: number; name: string; exact: boolean } | null;
 };
 export type AdminStats = { orders_today: number; revenue_today: number; need_action: number; waiting_payment: number; customers: number; products: number };
 export const ORDER_STATUS_LABEL: Record<Order["status"], string> = {

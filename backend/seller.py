@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from pymongo import ReturnDocument
 
 import biteship
+import branches
 import history
 import storage
 
@@ -426,7 +427,11 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
         d = await db.orders.find_one({"order_id": order_id, "store_id": ctx["store"]["store_id"]}, {"_id": 0})
         if not d:
             raise HTTPException(status_code=404, detail="Pesanan tidak ditemukan")
-        return order_out(d)
+        o = order_out(d)
+        st = ctx["store"]
+        p = branches.point(st)
+        o.store_point = {"lat": p[0], "lng": p[1], "name": st.get("name", ""), "exact": st.get("lat") is not None} if p else None
+        return o
 
     class ExtendIn(BaseModel):
         hours: int = Field(ge=1, le=168)

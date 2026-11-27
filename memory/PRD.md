@@ -319,3 +319,4 @@ Iteration 2: import all data from pusatgrosirsidoarjo.com; tiered pricing (pembe
 - Retest iter81: callback/lock/cancel/kartu pengiriman OK; tes in-process tests/test_payment_callbacks_biteship.py (kunci dummy). Sisa temuan kecil di test_reports/iteration_81.json (belum dikerjakan, menunggu persetujuan).
 - PGS Sidoarjo (pgs-official) pin asli: -7.3804058, 112.7165676; alamat Ritzgate Industrial Park Blok BF-1, Jl. Muncul, Bohar Timur, Gedangan, Sidoarjo 61257; postal_code 61257 (Jun 2026)
 - Mitra PGS Jember (pgs-jember) pin asli: -8.165209, 113.683129; Jl. Kaca Piring No.125, Gebang Tengah, Patrang, Jember 68117 (Jun 2026)
+- Pin di Pesanan (seller): GET /api/seller/orders/{id} kini berisi store_point {lat,lng,name,exact}; komponen src/components/buyer-route.tsx (peta mini pin pembeli+toko, tombol 'Buka rute' testID so-open-route -> Google/Apple Maps origin toko -> pin pembeli, fallback alamat teks) (Jun 2026)
