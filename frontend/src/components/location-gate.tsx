@@ -10,6 +10,7 @@ import { api } from "@/src/api";
 import { useAuth } from "@/src/auth-context";
 import { useStore } from "@/src/store-context";
 import { useCart } from "@/src/cart-context";
+import { isInAppBrowser, isIOSWeb, locationPermission } from "@/src/utils/location-permission";
 
 type Perm = "checking" | "granted" | "denied" | "blocked" | "off";
 const OPEN = [/^\/login/, /^\/register/, /^\/forgot-password/]; // owner must always be able to sign in
@@ -33,18 +34,19 @@ export function LocationGate({ children }: { children: React.ReactNode }) {
   const exempt = user?.role === "admin" || user?.role === "store_admin";
   const [perm, setPerm] = useState<Perm>("checking");
   const [asking, setAsking] = useState(false);
+  const [tried, setTried] = useState(false); // buyer tapped "Izinkan lokasi" and the browser/OS still said no
 
   const check = useCallback(async (request: boolean) => {
     try {
-      let p = await Location.getForegroundPermissionsAsync();
-      if (!p.granted && request && (p.canAskAgain || Platform.OS === "web")) {
-        setAsking(true);
-        p = await Location.requestForegroundPermissionsAsync();
+      if (request) setAsking(true);
+      const p = await locationPermission(request);
+      if (!p.granted) {
+        if (request) setTried(true);
+        return setPerm(p.canAskAgain && Platform.OS !== "web" ? "denied" : "blocked");
       }
-      if (!p.granted) return setPerm(p.canAskAgain && Platform.OS !== "web" ? "denied" : "blocked");
       if (Platform.OS !== "web" && !(await Location.hasServicesEnabledAsync())) return setPerm("off");
       setPerm("granted");
-    } catch { setPerm("blocked"); } finally { setAsking(false); }
+    } catch { setPerm("blocked"); if (request) setTried(true); } finally { setAsking(false); }
   }, []);
 
   useEffect(() => { if (!loading && !exempt) void check(true); }, [loading, exempt, check]);
@@ -79,7 +81,7 @@ export function LocationGate({ children }: { children: React.ReactNode }) {
     <View style={{ flex: 1 }}>
       {children}
       {!locked ? <NearestToast /> : null}
-      {locked ? <LockScreen perm={perm} asking={asking} onAllow={() => check(true)} /> : null}
+      {locked ? <LockScreen perm={perm} asking={asking} tried={tried} onAllow={() => check(true)} /> : null}
     </View>
   );
 }
@@ -112,10 +114,12 @@ function NearestToast() {
   );
 }
 
-function LockScreen({ perm, asking, onAllow }: { perm: Perm; asking: boolean; onAllow: () => void }) {
+function LockScreen({ perm, asking, tried, onAllow }: { perm: Perm; asking: boolean; tried: boolean; onAllow: () => void }) {
   const router = useRouter();
   const web = Platform.OS === "web";
   const settings = perm === "blocked" && !web;
+  const inApp = isInAppBrowser();
+  const ios = isIOSWeb();
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
     <View style={styles.backdrop} testID="location-lock">
@@ -129,11 +133,19 @@ function LockScreen({ perm, asking, onAllow }: { perm: Perm; asking: boolean; on
       {perm === "blocked" ? (
         <View style={styles.steps} testID="location-help">
           {web ? (
+            inApp || ios ? (
+              <>
+                {inApp ? <Text style={styles.step}>• Browser di dalam WhatsApp/Instagram sering memblokir lokasi. Ketuk ⋯ (kanan atas) → “Buka di Safari/Chrome”.</Text> : null}
+                <Text style={styles.step}>• iPhone: Pengaturan → Privasi & Keamanan → Layanan Lokasi → nyalakan, lalu “Situs Web Safari” → “Saat Digunakan”.</Text>
+                <Text style={styles.step}>• Muat ulang halaman, lalu ketuk “Izinkan lokasi” dan pilih “Izinkan”.</Text>
+              </>
+            ) : (
             <>
               <Text style={styles.step}>1. Ketuk ikon gembok / ⓘ di sebelah alamat situs pada browser.</Text>
               <Text style={styles.step}>2. Pilih Izin situs → Lokasi → Izinkan.</Text>
               <Text style={styles.step}>3. Muat ulang halaman, lalu ketuk “Izinkan lokasi”.</Text>
             </>
+            )
           ) : (
             <>
               <Text style={styles.step}>1. Ketuk “Buka Pengaturan”.</Text>
@@ -142,6 +154,11 @@ function LockScreen({ perm, asking, onAllow }: { perm: Perm; asking: boolean; on
             </>
           )}
         </View>
+      ) : null}
+      {tried && !asking && perm !== "off" ? (
+        <Text style={styles.denied} testID="location-denied-msg">
+          {web ? "Browser ini belum mengizinkan lokasi. Ikuti langkah di atas, lalu coba lagi." : "Izin lokasi belum diberikan. Ketuk “Buka Pengaturan”."}
+        </Text>
       ) : null}
       <Pressable testID="location-allow" style={styles.btn} onPress={onAllow} disabled={asking}>
         {asking ? <ActivityIndicator color={colors.onBrandPrimary} /> : <Text style={styles.btnText}>Izinkan lokasi</Text>}
@@ -170,6 +187,7 @@ const styles = StyleSheet.create({
   body: { fontSize: fontSize.sm, color: colors.onSurfaceSecondary, textAlign: "center", lineHeight: 20 },
   steps: { width: "100%", gap: 6, backgroundColor: colors.surfaceSecondary, borderRadius: radius.md, padding: spacing.md },
   step: { fontSize: fontSize.sm, color: colors.onSurfaceSecondary },
+  denied: { fontSize: fontSize.sm, color: colors.error, textAlign: "center" },
   btn: { width: "100%", minHeight: 50, borderRadius: radius.pill, backgroundColor: colors.brandPrimary, alignItems: "center", justifyContent: "center", marginTop: spacing.sm },
   btnText: { color: colors.onBrandPrimary, fontWeight: "600", fontSize: fontSize.base },
   outline: { width: "100%", minHeight: 48, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.brandPrimary, alignItems: "center", justifyContent: "center" },

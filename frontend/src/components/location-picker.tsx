@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { View, Text, StyleSheet, Pressable, TextInput, ActivityIndicator, Linking, Platform } from "react-native";
 import * as Location from "expo-location";
+import { locationPermission } from "@/src/utils/location-permission";
 import Icon from "@react-native-vector-icons/ionicons";
 
 import { colors, fontSize, radius, spacing } from "@/src/theme";
@@ -68,8 +69,7 @@ export function LocationPicker({ value, onChange, label = "Pin lokasi di peta", 
     setMsg("");
     setGps("busy");
     try {
-      let p = await Location.getForegroundPermissionsAsync();
-      if (!p.granted && (p.canAskAgain || Platform.OS === "web")) p = await Location.requestForegroundPermissionsAsync();
+      const p = await locationPermission(true);
       if (!p.granted) {
         setGps(p.canAskAgain && Platform.OS !== "web" ? "idle" : "blocked");
         setMsg("Izin lokasi ditolak. Anda tetap bisa memasang pin dengan mengetuk peta.");
