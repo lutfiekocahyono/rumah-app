@@ -6,12 +6,13 @@ B. Kirim pesanan online -> Accurate sebagai faktur penjualan, satu per satu, han
    Nomor faktur = nomor pesanan PGS, jadi pesanan yang sama tidak bisa masuk dua kali."""
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import List
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
 import history
+import nota
 import seller
 from accurate import INVOICE_SAVE, PGS, key, load_settings, make_client, store_or_404
 
@@ -253,34 +254,19 @@ def register(api, db, require_admin):
             problems.append(f"Uji Koneksi Accurate {o.get('store_name', o['store_id'])} belum berhasil")
         if not s.get("customer_no"):
             problems.append("Isi Kode Pelanggan Accurate di pengaturan faktur toko ini")
-        wh = s.get("warehouse", "")
-        if not wh:
+        n = await nota.build(db, o)  # same structure as the buyer's nota -> identical in the app/web and in Accurate
+        if not n["accurate"]["warehouse"]:
             problems.append(f"Pilih gudang Accurate untuk {o.get('store_name', o['store_id'])}")
-        for i in o["items"]:
-            p = await db.products.find_one({"product_id": i["product_id"]}, {"sku": 1, "variants": 1}) or {}
-            sku = p.get("sku", "")
-            if i.get("variant_id"):
-                sku = next((v.get("sku") for v in p.get("variants") or [] if v.get("variant_id") == i["variant_id"] and v.get("sku")), sku)
-            if not sku:
-                problems.append(f"{i['name']} belum punya SKU (kode barang Accurate)")
-            lines.append({"item_no": sku, "name": i["name"] + (f" ({i['variant_name']})" if i.get("variant_name") else ""),
-                          "quantity": i["quantity"], "unit_price": i["price"], "warehouse": wh or "", "amount": i["price"] * i["quantity"]})
-        notes = []
-        ship = int(o.get("shipping_cost") or 0) if (o.get("courier") or {}).get("code") != "pickup" else 0
-        if ship and s.get("shipping_item_no"):
-            lines.append({"item_no": s["shipping_item_no"], "name": "Ongkos kirim", "quantity": 1, "unit_price": ship, "warehouse": "", "amount": ship})
-        elif ship:
-            notes.append("Ongkir tidak masuk faktur (isi Kode Barang Ongkir untuk menyertakannya)")
-        discount = int(o.get("discount") or 0)
-        created = o["created_at"] if o["created_at"].tzinfo else o["created_at"].replace(tzinfo=timezone.utc)
+        problems += [f"{name} belum punya SKU (kode barang Accurate)" for name in n["missing_sku"]]
+        lines = [{"item_no": x["item_no"], "name": x["detail_name"], "quantity": x["quantity"], "unit": x["unit"], "unit_price": x["unit_price"],
+                  "warehouse": x["warehouse"], "amount": x["total_price"]} for x in n["detail_item"]]
+        notes = ["Ongkir tampil sebagai Biaya Lain di nota tetapi tidak masuk faktur Accurate (isi Kode Barang Ongkir agar identik)"] if n["total_expense"] else []
         if not eligible(o):
             problems.append("Pesanan belum dibayar / belum selesai (COD)")
-        return {"order_id": o["order_id"], "store_id": o["store_id"], "number": o["order_id"], "customer_no": s.get("customer_no", ""),
-                "date": created.astimezone(WIB).strftime("%d/%m/%Y"), "store_name": o.get("store_name", ""),
-                "buyer": (o.get("shipping") or {}).get("full_name", ""), "lines": lines, "discount": discount,
-                "total": sum(x["amount"] for x in lines) - discount, "order_total": o["total"], "notes": notes, "problems": problems,
-                "description": f"Pesanan online PGS {o['order_id']} - {(o.get('shipping') or {}).get('full_name', '')}".strip(" -"),
-                "accurate_invoice": inv_state(o)}
+        return {"order_id": o["order_id"], "store_id": o["store_id"], "number": n["number"], "customer_no": n["customer"]["customer_no"],
+                "date": n["trans_date"], "store_name": n["branch_name"], "buyer": n["customer"]["name"], "lines": lines,
+                "discount": n["cash_discount"], "total": n["sub_total"] - n["cash_discount"], "order_total": o["total"], "notes": notes,
+                "problems": problems, "description": n["description"], "accurate_invoice": inv_state(o)}
 
     async def order_or_404(order_id: str) -> dict:
         o = await db.orders.find_one({"order_id": order_id}, {"_id": 0})

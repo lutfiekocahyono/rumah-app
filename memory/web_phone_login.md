@@ -76,3 +76,16 @@ Server sudah memakai Biteship. Website hanya perlu mengikuti alur berikut (sama 
 - Tarik data: `POST /api/admin/accurate/sync/preview` body `{ store_id, prices, stocks, new_products }` (cabang resmi: tanpa barang baru; harga masuk sebagai harga cabang).
 - Faktur otomatis memakai akun Accurate toko yang menjual pesanan.
 - Halaman Admin → Accurate: tampilkan daftar toko (pilih satu) dengan status bertitik warna, lalu kartu Kunci API / Gudang / Pratinjau / Tarik data / Faktur untuk toko terpilih.
+
+# Nota / Faktur Penjualan (sama dengan Faktur Penjualan Accurate)
+Struktur Accurate yang dibaca (hanya baca) dari akun terhubung: nomor faktur, tanggal `dd/MM/yyyy` (tampil "28 Nov 2026"), jatuh tempo,
+pelanggan (kode + nama), alamat kirim (baris alamat / kota / Indonesia), syarat bayar, cabang, status Lunas/Belum Lunas;
+rincian: No, Kode Barang, Nama Barang, Kuantitas, Satuan, @Harga, Diskon %, Total Harga (+ gudang); ringkasan: Sub Total, Diskon, Biaya Lain, PPN, Total.
+- `GET /api/orders/{order_id}/nota` (pembeli pemilik pesanan / toko / admin; tamu pakai X-Guest-Id) →
+  `{ number, trans_date, trans_date_view, due_date, branch_name, status_name, customer:{customer_no,name,phone}, to_address, payment_term,
+     description, detail_item:[{seq,item_no,detail_name,quantity,unit,unit_price,item_disc_percent,item_cash_discount,total_price,warehouse}],
+     sub_total, cash_discount, total_expense, tax1_amount, total_amount, print_path }`.
+- Nomor nota = nomor pesanan = nomor faktur di Accurate. Kode pelanggan, gudang & kode barang ongkir diambil dari pengaturan Accurate toko penjual.
+- Ongkir: jika toko mengisi Kode Barang Ongkir → baris barang "Ongkos kirim - <kurir>"; jika belum → "Biaya Lain (Ongkir)" di ringkasan (dan belum masuk faktur Accurate).
+- Cetak/Unduh: buka `<alamat server><print_path>` di tab baru (berlaku 15 menit; ambil ulang /nota untuk tautan baru). Halaman HTML siap cetak / simpan PDF.
+- Tampilkan tombol "Lihat Nota / Faktur" di detail pesanan pembeli, Seller Center dan Admin; tampilan mengikuti urutan di atas, angka pakai format Rupiah "Rp 213.000".

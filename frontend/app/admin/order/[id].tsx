@@ -9,6 +9,7 @@ import { colors, fontSize, radius, spacing, formatIDR } from "@/src/theme";
 import { api, CUSTOMER_TYPE_LABEL, ORDER_STATUS_LABEL, type Order } from "@/src/api";
 import { ScreenHeader } from "@/src/components/screen-header";
 import { ShipmentCard } from "@/src/components/shipment-card";
+import { NotaButton } from "@/src/components/nota-button";
 import { statusColor } from "../orders";
 
 const ACTIONS: { id: Order["status"]; label: string; icon: string }[] = [
@@ -78,6 +79,7 @@ export default function AdminOrderDetail() {
           </View>
           {err ? <Text style={styles.err}>{err}</Text> : null}
           <ShipmentCard order={order} canBook />
+          <NotaButton orderId={order.order_id} />
 
           <Text style={styles.section}>Pembeli</Text>
           <View style={styles.card}>

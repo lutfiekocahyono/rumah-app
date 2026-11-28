@@ -23,6 +23,7 @@ import product_editor
 import history
 import accurate
 import accurate_sync
+import nota
 import product_notify
 import push
 import fonnte
@@ -1617,6 +1618,7 @@ product_editor.register(api, db, get_current_user=get_current_user, log_activity
 history.register(api, db, get_current_user)
 accurate.register(api, db, require_admin)
 accurate_sync.register(api, db, require_admin)
+nota.register(api, db, get_optional_user, JWT_SECRET, JWT_ALG)
 _product_digest_loop = product_notify.register(api, db, require_admin, get_current_user)
 push.register(api, db, get_current_user, require_admin)
 fonnte.register(api, db, require_admin, account.normalize_phone)

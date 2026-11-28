@@ -11,6 +11,7 @@ import { colors, fontSize, radius, spacing, formatIDR } from "@/src/theme";
 import { api, ORDER_STATUS_LABEL, type Order } from "@/src/api";
 import { OrderTracking } from "@/src/components/order-tracking";
 import { ShipmentCard } from "@/src/components/shipment-card";
+import { NotaButton } from "@/src/components/nota-button";
 import { fmtDate } from "@/src/utils/date";
 import { useStore } from "@/src/store-context";
 
@@ -114,6 +115,7 @@ export default function OrderDetail() {
 
         <OrderTracking order={order} />
         <ShipmentCard order={order} />
+        <NotaButton orderId={order.order_id} />
         {order.status === "shipped" ? (
           <Pressable testID="confirm-received-btn" style={styles.primaryBtn} disabled={checking} onPress={async () => {
             setChecking(true);

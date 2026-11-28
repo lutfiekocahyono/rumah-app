@@ -368,6 +368,8 @@ export const api = {
     req<BiteshipSettings>("/admin/biteship", { method: "PUT", body: JSON.stringify(b) }),
   verifyBiteship: () => req<BiteshipSettings>("/admin/biteship/verify", { method: "POST" }),
   orderShipment: (order_id: string) => req<Shipment>(`/orders/${order_id}/shipment`),
+  orderNota: (order_id: string) => req<Nota>(`/orders/${order_id}/nota`),
+  notaPrintUrl: (path: string) => `${BASE}${path}`,
   bookShipment: (order_id: string) => req<Shipment>(`/orders/${order_id}/shipment/book`, { method: "POST" }),
   paymentSettings: () => req<PaymentSettings>("/admin/payment-settings"),
   savePaymentSettings: (b: { enabled: boolean; production: boolean; server_key: string | null; client_key: string }) =>
@@ -650,3 +652,15 @@ export const ORDER_STATUS_LABEL: Record<Order["status"], string> = {
 };
 export type BranchRow = { store_id: string; name: string; city: string; address?: string; pickup_hours?: string; phone?: string; stock: Record<string, number>; available: boolean; distance_km: number | null; lat?: number | null; lng?: number | null; pin_exact?: boolean };
 export type BranchSuggest = { located: boolean; suggested: string | null; stores: BranchRow[] };
+/** Nota / faktur penjualan — same structure & format as the Accurate Online sales invoice. */
+export type NotaLine = {
+  seq: number; item_no: string; detail_name: string; quantity: number; unit: string; unit_price: number;
+  item_disc_percent: string; item_cash_discount: number; total_price: number; warehouse: string;
+};
+export type Nota = {
+  number: string; trans_date: string; trans_date_view: string; due_date: string; due_date_view: string; branch_name: string; store_id: string;
+  status_name: string; customer: { customer_no: string; name: string; phone: string }; to_address: string; payment_term: string;
+  description: string; detail_item: NotaLine[]; sub_total: number; cash_discount: number; total_expense: number; tax1_amount: number;
+  total_amount: number; currency: string; print_path: string;
+  accurate?: { customer_no_set: boolean; connected: boolean; warehouse: string; invoice: AccurateInvoiceState };
+};
