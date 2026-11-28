@@ -10,7 +10,7 @@ import { fmtDate } from "@/src/utils/date";
 const SHOW = 60;
 
 /** Tahap 2A — tarik harga, stok per cabang & barang baru dari Accurate. Pratinjau dulu, simpan hanya setelah Terapkan. */
-export function AccurateSync({ connected, lastSyncAt }: { connected: boolean; lastSyncAt?: string | null }) {
+export function AccurateSync({ storeId, branch, connected, lastSyncAt }: { storeId: string; branch: boolean; connected: boolean; lastSyncAt?: string | null }) {
   const [opt, setOpt] = useState({ prices: true, stocks: true, new_products: false });
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -25,7 +25,7 @@ export function AccurateSync({ connected, lastSyncAt }: { connected: boolean; la
 
   const preview = async () => {
     setBusy("preview"); setErr(""); setDone(null);
-    try { setPv(await api.accurateSyncPreview(opt)); setSkip(new Set()); setSkipNew(new Set()); setMore(false); }
+    try { setPv(await api.accurateSyncPreview({ ...opt, store_id: storeId, new_products: branch ? false : opt.new_products })); setSkip(new Set()); setSkipNew(new Set()); setMore(false); }
     catch (e: any) { setErr(e.message); } finally { setBusy(""); }
   };
   const apply = async () => {
@@ -46,9 +46,9 @@ export function AccurateSync({ connected, lastSyncAt }: { connected: boolean; la
   return (
     <View style={[styles.card, !connected && { opacity: 0.6 }]} testID="accurate-sync">
       <Text style={styles.h}>4. Ambil Produk, Harga & Stok dari Accurate</Text>
-      <Text style={styles.small}>Kode barang Accurate dicocokkan dengan SKU katalog PGS. Harga jual berlaku untuk semua cabang; stok diambil per cabang dari gudang yang dipetakan. Accurate tidak diubah.</Text>
+      <Text style={styles.small}>Kode barang Accurate dicocokkan dengan SKU produk. Data diambil dari akun Accurate toko yang dipilih: {branch ? "harga jual menjadi harga cabang ini (harga Sidoarjo tidak berubah)" : "harga jual katalog toko ini"}, dan stok dari gudang toko ini. Accurate tidak diubah.</Text>
       {shownSync ? <Text style={styles.small} testID="accurate-last-sync">Terakhir diterapkan: {fmtDate(shownSync)}</Text> : null}
-      {([["prices", "Harga jual"], ["stocks", "Stok per cabang"], ["new_products", "Barang baru (dibuat nonaktif)"]] as const).map(([k, label]) => (
+      {([["prices", branch ? "Harga jual cabang ini" : "Harga jual"], ["stocks", "Stok gudang toko ini"], ...(branch ? [] : [["new_products", "Barang baru (dibuat nonaktif)"]])] as [keyof typeof opt, string][]).map(([k, label]) => (
         <View key={k} style={styles.switchRow}>
           <Text style={[styles.label, { flex: 1 }]}>{label}</Text>
           <Switch testID={`accurate-opt-${k}`} value={opt[k]} onValueChange={(v) => setOpt((o) => ({ ...o, [k]: v }))}

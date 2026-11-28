@@ -1,0 +1,41 @@
+{
+  "summary": "Tested Accurate per-store connections, backend and frontend. CRITICAL BUG FOUND AND FIXED: Mongo had a unique index on settings.key (server.py INDEXES), so only one 'accurate' settings doc could exist in the whole DB. Saving keys for any second store returned 500 DuplicateKeyError, which broke the per-store feature. Fix: the settings index is now unique on (key, store_id) and named key_store, and ensure_indexes drops the old 'key' index. Backend restarted. Docs without store_id still stay unique per key. After the fix, the new test_iter82_accurate_per_store.py passes 20/20. Checked: /admin/accurate/stores states and branch flags. Keys are only shown as hints and are stored Fernet-encrypted (decrypt check). PUT and DELETE for a TEST store only affect that store, and pgs-official's doc is identical before and after. A store with no keys (pgs-jember) gets 400 'belum terhubung' on test, warehouses, items, invoice-settings, warehouse and sync preview. With the mock host (temporary pgs-jombang doc), the item preview reads the mock, and the sync preview gives price 917000→920000 and stock 0→3, all with store_id pgs-jombang and warehouse GUDANG JOMBANG. It was preview only; products and store_stock are unchanged. new_products on a branch gives 400. The jombang invoice preview uses C-JBG and GUDANG JOMBANG. The jombang invoice send went only to the mock. A jember order shows the problem 'belum terhubung'. IMPORTANT CONTEXT: while testing (04:22 WIB+0 UTC), the owner saved NEW real keys for pgs-official (token ••••bGd4) and its Uji Koneksi succeeded ('Terhubung ke Pusat Grosir Surabaya'). So pgs-official is now 'connected', not 'failed/••••96ec' as the review request expected, and the tests read the live doc instead. Frontend at 375x667, all checks passed: the store list shows colored states (green connected, grey not connected). Jember shows 'Kunci API · Mitra PGS Jember' with an empty form, no hints, Uji Koneksi aria-disabled, and no 'Barang baru'. Jombang shows its hints, 'Harga jual cabang ini', no 'Barang baru' option, its saved gudang and C-JBG. The UI preview showed both branch changes. Switching back to official shows no leaked preview, and 'Barang baru' is visible again. The 'Gudang Accurate toko ini' text is present. Real Accurate write endpoints were never called.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "PUT /api/admin/accurate/settings?store_id=<any store other than the first>", "issue": "500 DuplicateKeyError: the unique index 'key' on settings allowed only one 'accurate' doc. This broke per-store Accurate settings. FIXED by the testing agent in server.py: unique index on (key, store_id) and the old index dropped at startup. Main agent should review.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/admin/accurate/stores", "issue": "Lists every store whose status is not 'deleted', so rejected seller applications show up (3 'TEST Toko … rejected' rows and leftover TEST_Toko 09880). Filter to active, or to official + approved stores."},
+      {"endpoint": "DELETE /api/admin/accurate/settings", "issue": "Does not call store_or_404 (an unknown store_id returns 200). Harmless but inconsistent."},
+      {"endpoint": "POST /api/admin/accurate/sync/preview (pgs-official)", "issue": "With real keys the preview reads every item (11,376) and took more than 20s, which is close to proxy and client timeouts. Consider running it in the background with polling if it times out for users."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "admin/accurate · card 4 (accurate-sync.tsx:49)", "issues": ["Copy is outdated for per-store accounts: 'Harga jual berlaku untuk semua cabang; stok diambil per cabang dari gudang yang dipetakan'. Branches now have their own price from their own Accurate and their own single gudang. Change the text depending on branch or not."]},
+      {"screen": "admin/accurate · Pilih toko", "issues": ["Rejected and TEST stores clutter the list (8 rows; the 3 rejected applications are useless here)."]},
+      {"screen": "admin/accurate · gudang/pratinjau pills", "issues": ["Warehouse pill Pressables have no testID."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter82_accurate_per_store.py", "/app/backend/tests/ui_iter82_helper.py", "/app/test_reports/pytest/iter82_accurate.xml"],
+  "action_items": [
+    "Review the settings index fix in server.py (key_store unique (key, store_id) and drop of the legacy 'key' index in ensure_indexes). Production DB will need the same index change at its next deploy. The user asked not to redeploy, so tell them production per-store saves will fail until then.",
+    "Update the accurate-sync.tsx description text for branches and per-store accounts.",
+    "Filter /admin/accurate/stores to active stores (exclude rejected and pending).",
+    "Optional: add store_or_404 to DELETE /admin/accurate/settings."
+  ],
+  "critical_code_review_comments": [
+    "accurate_sync.sync_preview decides branch with seller.OFFICIAL_IDS, while /stores uses stores.official OR OFFICIAL_IDS. These are consistent only if OFFICIAL_IDS is always refreshed. A new official branch opened before the runtime refresh would be treated as a non-branch, and its stock/price would write products directly.",
+    "The old test tests/test_pgs_iter36_chat_product_accurate_sync.py APPLIES sync to real products and deletes products/price_history by {source:'accurate'}. It is now marked pytest skip (outdated) and replaced by test_iter82 (preview only, mock only)."
+  ],
+  "updated_files": ["/app/backend/server.py (settings index fix)", "/app/backend/tests/test_iter82_accurate_per_store.py (new)", "/app/backend/tests/ui_iter82_helper.py (new)", "/app/backend/tests/test_pgs_iter36_chat_product_accurate_sync.py (module skip, outdated)"],
+  "success_rate": {"backend": "100% (20/20) after the index fix; 0% for per-store saves before the fix", "frontend": "100% of the requested checks, except the pgs-official 'Gagal/••••96ec' check, which no longer applies because the owner saved new working keys during the run"},
+  "seed_data_creation": "Temporary data, all removed: TEST_acc_* store, its settings doc, the temporary pgs-jombang mock settings doc (narrow delete by key+store_id), TEST_ORD_* orders (user TEST_u), and the pgs-jombang preview docs. Mock killed. One pgs-official preview doc acs_86f1f87186d8 (status preview, not applied, from 04:24 UTC) may come from the testing agent's read-only preview call; it was left in place because it may be the owner's. It expires in 2h and changes nothing.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Start the mock: cd /app/backend && python tests/accurate_mock.py 9911 &. Run: EXPO_PUBLIC_BACKEND_URL=... pytest tests/test_iter82_accurate_per_store.py -n 0. pgs-official now has REAL working Accurate keys (••••bGd4, connected, warehouse empty). NEVER call sync preview, invoice send, items or warehouses for pgs-official, and never send invoices for pgs-official orders. The admin account's user_id equals the owner's, so preview docs can't be told apart by 'by'. UI: python tests/ui_iter82_helper.py create|clean (temporary jombang doc), set localStorage 'pgs_auth_token', grant geolocation.",
+  "rca_of_issue": "Per-store save 500: server.py INDEXES['settings'] = unique index on 'key'. The per-store design stores {key:'accurate', store_id:X}, so a second store's upsert breaks the unique index. Reproduce: PUT /api/admin/accurate/settings?store_id=<store without a doc> with token and secret gives 500 (backend.err.log E11000 dup key {key:'accurate'}). Mitigation applied: compound unique (key, store_id) and drop the legacy index at startup."
+}

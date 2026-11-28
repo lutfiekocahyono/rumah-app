@@ -17,7 +17,7 @@ const banner = { flexDirection: "row" as const, alignItems: "center" as const, g
   borderWidth: 1, borderColor: colors.success, backgroundColor: colors.surfaceSecondary };
 
 /** Tahap 2B — kirim pesanan online sebagai faktur penjualan ke Accurate, satu per satu setelah konfirmasi. */
-export function AccurateInvoices({ connected, customerNo, shippingItemNo }: { connected: boolean; customerNo: string; shippingItemNo: string }) {
+export function AccurateInvoices({ storeId, connected, customerNo, shippingItemNo }: { storeId: string; connected: boolean; customerNo: string; shippingItemNo: string }) {
   const [cust, setCust] = useState(customerNo);
   const [ship, setShip] = useState(shippingItemNo);
   const [saved, setSaved] = useState(customerNo);
@@ -35,11 +35,11 @@ export function AccurateInvoices({ connected, customerNo, shippingItemNo }: { co
     setBusy(key); setMsg(null);
     try { await fn(); } catch (e: any) { setMsg({ ok: false, text: e.message }); } finally { setBusy(""); }
   };
-  const load = useCallback((page = 1) => run("list", async () => { setList(await api.accurateOrders(tab === "sent", page)); }), [tab]);
+  const load = useCallback((page = 1) => run("list", async () => { setList(await api.accurateOrders(storeId, tab === "sent", page)); }), [tab, storeId]);
   useEffect(() => { if (connected) load(1); }, [connected, load]);
 
   const saveSettings = () => run("set", async () => {
-    const r = await api.accurateInvoiceSettings(cust, ship);
+    const r = await api.accurateInvoiceSettings(storeId, cust, ship);
     setSaved(r.customer_no);
     setMsg({ ok: true, text: "Pengaturan faktur tersimpan" });
   });
@@ -53,7 +53,7 @@ export function AccurateInvoices({ connected, customerNo, shippingItemNo }: { co
         setInv(r);
         setSent(`Faktur ${r.accurate_invoice.number} senilai ${formatIDR(r.total)} sudah masuk ke Accurate.`);
       } finally {
-        api.accurateOrders(tab === "sent", list?.page ?? 1).then(setList).catch(() => {});  // refresh without clearing the message
+        api.accurateOrders(storeId, tab === "sent", list?.page ?? 1).then(setList).catch(() => {});  // refresh without clearing the message
       }
     });
   };

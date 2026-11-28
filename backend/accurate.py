@@ -5,6 +5,7 @@ Kunci API diisi pemilik di halaman Admin (bukan lewat chat) dan disimpan terenkr
 Tahap ini TIDAK PERNAH menulis ke Accurate: setiap endpoint save/delete ditolak oleh klien.
 Arah sinkron yang direncanakan: Accurate -> PGS (produk, harga, stok per cabang/gudang),
 PGS -> Accurate (pesanan online jadi faktur penjualan) — tahap berikutnya, dengan konfirmasi."""
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -20,7 +21,12 @@ from pydantic import BaseModel, Field
 
 ACCOUNT_HOST = "https://account.accurate.id"
 WIB = timezone(timedelta(hours=7))
-KEY = {"key": "accurate"}
+PGS = "pgs-official"
+
+
+def key(store_id: str) -> dict:
+    """Each store/branch connects its OWN Accurate account: one settings document per store."""
+    return {"key": "accurate", "store_id": store_id}
 INVOICE_SAVE = "/accurate/api/sales-invoice/save.do"
 
 
@@ -80,18 +86,18 @@ class SettingsIn(BaseModel):
     database_id: str = Field(default="", max_length=40)
 
 
-class WarehouseMapIn(BaseModel):
-    warehouse_map: Dict[str, str] = {}  # PGS store_id -> nama gudang Accurate
+class WarehouseIn(BaseModel):
+    warehouse: str = Field(default="", max_length=100)  # gudang di akun Accurate toko ini
 
 
-async def load_settings(db) -> dict:
-    return await db.settings.find_one(KEY, {"_id": 0}) or {}
+async def load_settings(db, store_id: str) -> dict:
+    return await db.settings.find_one(key(store_id), {"_id": 0}) or {}
 
 
-async def make_client(db) -> AccurateClient:
-    s = await load_settings(db)
+async def make_client(db, store_id: str) -> AccurateClient:
+    s = await load_settings(db, store_id)
     if not s.get("api_token"):
-        raise HTTPException(status_code=400, detail="Isi API Token & Signature Secret Accurate dulu")
+        raise HTTPException(status_code=400, detail="Toko ini belum terhubung ke Accurate. Isi API Token & Signature Secret toko ini dulu")
     try:
         f = _fernet()
         return AccurateClient(f.decrypt(s["api_token"].encode()).decode(), f.decrypt(s["signature_secret"].encode()).decode(),
@@ -100,29 +106,65 @@ async def make_client(db) -> AccurateClient:
         raise HTTPException(status_code=400, detail="Kunci tersimpan tidak bisa dibaca, simpan ulang kuncinya")
 
 
+async def store_or_404(db, store_id: str) -> dict:
+    st = await db.stores.find_one({"store_id": store_id}, {"_id": 0, "store_id": 1, "name": 1, "status": 1})
+    if not st:
+        raise HTTPException(status_code=404, detail="Toko tidak ditemukan")
+    return st
+
+
 def register(api, db, require_admin):
 
-    async def load() -> dict:
-        return await load_settings(db)
+    def seller_official() -> list:
+        import seller  # late import: seller extends its official list at runtime
+        return seller.OFFICIAL_IDS
 
-    async def client() -> AccurateClient:
-        return await make_client(db)
+    async def migrate() -> None:
+        """Old single shared account -> belongs to PGS Sidoarjo; its gudang map becomes PGS Sidoarjo's own gudang."""
+        old = await db.settings.find_one({"key": "accurate", "store_id": {"$exists": False}})
+        if old and not await db.settings.find_one(key(PGS)):
+            await db.settings.update_one({"_id": old["_id"]}, {"$set": {"store_id": PGS, "warehouse": (old.get("warehouse_map") or {}).get(PGS, "")},
+                                                           "$unset": {"warehouse_map": ""}})
+    asyncio.get_event_loop().create_task(migrate())
 
-    def public(s: dict) -> dict:
-        return {"configured": bool(s.get("api_token")), "token_hint": s.get("token_hint", ""), "secret_hint": s.get("secret_hint", ""),
+    async def load(sid: str) -> dict:
+        return await load_settings(db, sid)
+
+    async def client(sid: str) -> AccurateClient:
+        return await make_client(db, sid)
+
+    def public(s: dict, sid: str = "") -> dict:
+        return {"store_id": s.get("store_id") or sid, "configured": bool(s.get("api_token")), "token_hint": s.get("token_hint", ""), "secret_hint": s.get("secret_hint", ""),
                 "database_id": s.get("database_id", ""), "database_name": s.get("database_name", ""), "host": s.get("host", ""),
                 "last_test_at": s.get("last_test_at"), "last_test_ok": s.get("last_test_ok"), "last_test_message": s.get("last_test_message", ""),
-                "warehouse_map": s.get("warehouse_map", {}), "updated_at": s.get("updated_at"),
+                "warehouse": s.get("warehouse", ""), "updated_at": s.get("updated_at"),
                 "customer_no": s.get("customer_no", ""), "shipping_item_no": s.get("shipping_item_no", ""),
                 "last_sync_at": s.get("last_sync_at"), "phase": 2, "write_enabled": True}
 
+    @api.get("/admin/accurate/stores")
+    async def accurate_stores(_=Depends(require_admin)):
+        """Every store with its own Accurate connection status (keys never returned, only the last 4 characters)."""
+        stores = await db.stores.find({"status": "active"}, {"_id": 0, "store_id": 1, "name": 1, "status": 1, "official": 1}).to_list(500)
+        sets = {d["store_id"]: d for d in await db.settings.find({"key": "accurate", "store_id": {"$exists": True}}, {"_id": 0}).to_list(500)}
+        out = []
+        for st in stores:
+            pub = public(sets.get(st["store_id"], {}), st["store_id"])
+            state = "connected" if pub["configured"] and pub["last_test_ok"] else "failed" if pub["configured"] and pub["last_test_ok"] is False \
+                else "untested" if pub["configured"] else "not_connected"
+            out.append({**pub, "name": st["name"], "store_status": st.get("status", "active"), "state": state,
+                        "branch": st["store_id"] != PGS and (st.get("official") or st["store_id"] in seller_official())})
+        out.sort(key=lambda x: (x["store_id"] != PGS, x["name"]))
+        return {"items": out}
+
     @api.get("/admin/accurate/settings")
-    async def get_settings(_=Depends(require_admin)):
-        return public(await load())
+    async def get_settings(store_id: str = PGS, _=Depends(require_admin)):
+        await store_or_404(db, store_id)
+        return public(await load(store_id), store_id)
 
     @api.put("/admin/accurate/settings")
-    async def save_settings(body: SettingsIn, admin=Depends(require_admin)):
-        s, f = await load(), _fernet()
+    async def save_settings(body: SettingsIn, store_id: str = PGS, admin=Depends(require_admin)):
+        await store_or_404(db, store_id)
+        s, f = await load(store_id), _fernet()
         upd: dict = {"database_id": body.database_id.strip(), "updated_at": datetime.now(timezone.utc), "updated_by": admin["user_id"]}
         tok, sec = body.api_token.strip(), body.signature_secret.strip()
         if not s.get("api_token") and not (tok and sec):
@@ -133,24 +175,27 @@ def register(api, db, require_admin):
             upd |= {"signature_secret": f.encrypt(sec.encode()).decode(), "secret_hint": _hint(sec)}
         if tok or sec:  # new keys: the old host/session/test result no longer apply
             upd |= {"host": "", "session": "", "last_test_ok": None, "last_test_message": "", "database_name": ""}
-        await db.settings.update_one(KEY, {"$set": upd}, upsert=True)
-        return public(await load())
+        await db.settings.update_one(key(store_id), {"$set": upd}, upsert=True)
+        return public(await load(store_id), store_id)
 
     @api.delete("/admin/accurate/settings")
-    async def delete_settings(_=Depends(require_admin)):
-        await db.settings.delete_one(KEY)
-        return public({})
+    async def delete_settings(store_id: str = PGS, _=Depends(require_admin)):
+        """Disconnect only this store (removes its keys from PGS; nothing changes in Accurate)."""
+        await store_or_404(db, store_id)
+        await db.settings.delete_one(key(store_id))
+        return public({}, store_id)
 
     @api.post("/admin/accurate/test")
-    async def test_connection(_=Depends(require_admin)):
-        c = await client()
+    async def test_connection(store_id: str = PGS, _=Depends(require_admin)):
+        await store_or_404(db, store_id)
+        c = await client(store_id)
         now = datetime.now(timezone.utc)
         try:
             data = await c.call("POST", "/api/api-token.do")
             d = data.get("d") or {}
             dbs = d.get("database") or d.get("data") or {}
             if isinstance(dbs, list):  # token linked to several databases: use the chosen one
-                want = (await load()).get("database_id")
+                want = (await load(store_id)).get("database_id")
                 dbs = next((x for x in dbs if str(x.get("id")) == want), dbs[0] if dbs else {})
             host = dbs.get("host") or d.get("host")
             if not host:
@@ -158,32 +203,33 @@ def register(api, db, require_admin):
             info = {"host": host.rstrip("/"), "session": d.get("session") or dbs.get("session") or "",
                     "database_name": dbs.get("alias") or dbs.get("name") or "", "last_test_at": now, "last_test_ok": True,
                     "last_test_message": f"Terhubung ke {dbs.get('alias') or dbs.get('name') or 'database Accurate'}"}
-            if dbs.get("id") and not (await load()).get("database_id"):
+            if dbs.get("id") and not (await load(store_id)).get("database_id"):
                 info["database_id"] = str(dbs["id"])
-            await db.settings.update_one(KEY, {"$set": info})
+            await db.settings.update_one(key(store_id), {"$set": info})
         except HTTPException as e:
-            await db.settings.update_one(KEY, {"$set": {"last_test_at": now, "last_test_ok": False, "last_test_message": e.detail}})
+            await db.settings.update_one(key(store_id), {"$set": {"last_test_at": now, "last_test_ok": False, "last_test_message": e.detail}})
             raise
-        return public(await load())
+        return public(await load(store_id), store_id)
 
     @api.get("/admin/accurate/warehouses")
-    async def warehouses(_=Depends(require_admin)):
-        c = await client()
+    async def warehouses(store_id: str = PGS, _=Depends(require_admin)):
+        c = await client(store_id)
         data = await c.call("GET", "/accurate/api/warehouse/list.do", {"fields": "id,name,description,suspended", "sp.pageSize": 100})
         return {"items": [{"id": w.get("id"), "name": w.get("name", ""), "description": w.get("description") or "", "suspended": bool(w.get("suspended"))}
                           for w in data.get("d") or []]}
 
-    @api.put("/admin/accurate/warehouse-map")
-    async def save_map(body: WarehouseMapIn, _=Depends(require_admin)):
-        stores = {s["store_id"] for s in await db.stores.find({"store_id": {"$in": list(body.warehouse_map)}}, {"store_id": 1}).to_list(100)}
-        clean = {k: v.strip()[:100] for k, v in body.warehouse_map.items() if k in stores and v.strip()}
-        await db.settings.update_one(KEY, {"$set": {"warehouse_map": clean}}, upsert=True)
-        return public(await load())
+    @api.put("/admin/accurate/warehouse")
+    async def save_warehouse(body: WarehouseIn, store_id: str = PGS, _=Depends(require_admin)):
+        """The gudang (in this store's own Accurate) whose stock is this store's stock and that its invoices use."""
+        if not (await load(store_id)).get("api_token"):
+            raise HTTPException(status_code=400, detail="Toko ini belum terhubung ke Accurate")
+        await db.settings.update_one(key(store_id), {"$set": {"warehouse": body.warehouse.strip()}})
+        return public(await load(store_id), store_id)
 
     @api.get("/admin/accurate/items")
-    async def items_preview(page: int = 1, warehouse: str = "", _=Depends(require_admin)):
-        """Read-only preview of Accurate items with selling price (and stock of one warehouse if chosen)."""
-        c = await client()
+    async def items_preview(page: int = 1, warehouse: str = "", store_id: str = PGS, _=Depends(require_admin)):
+        """Read-only preview of the store's Accurate items with selling price (and stock of one warehouse if chosen)."""
+        c = await client(store_id)
         params = {"fields": "id,no,name,unitPrice,unit1Name,availableToSell,itemType", "sp.page": max(1, page), "sp.pageSize": 25}
         if warehouse:
             params["warehouseName"] = warehouse

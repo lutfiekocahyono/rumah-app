@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Icon from "@react-native-vector-icons/ionicons";
 
 import { colors, fontSize, radius, spacing, formatIDR } from "@/src/theme";
-import { api, type AccurateItem, type AccurateSettings } from "@/src/api";
+import { api, type AccurateItem, type AccurateSettings, type AccurateStoreRow } from "@/src/api";
 import { ScreenHeader } from "@/src/components/screen-header";
 import { ConfirmDialog } from "@/src/components/confirm-dialog";
 import { fmtDate } from "@/src/utils/date";
@@ -27,19 +27,23 @@ export default function AccurateSettingsScreen() {
   const [dbId, setDbId] = useState("");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<Msg>(null);
-  const [stores, setStores] = useState<{ store_id: string; name: string }[]>([]);
+  const [stores, setStores] = useState<AccurateStoreRow[]>([]);
+  const [sid, setSid] = useState("pgs-official");
   const [whs, setWhs] = useState<{ id: number; name: string }[] | null>(null);
-  const [map, setMap] = useState<Record<string, string>>({});
+  const [myWh, setMyWh] = useState("");
   const [items, setItems] = useState<{ items: AccurateItem[]; page: number; page_count: number; total: number } | null>(null);
   const [wh, setWh] = useState("");
   const [askDelete, setAskDelete] = useState(false);
   const [dataMsg, setDataMsg] = useState<Msg>(null);
 
-  const apply = (x: AccurateSettings) => { setS(x); setDbId(x.database_id); setMap(x.warehouse_map); };
+  const loadStores = useCallback(() => { api.accurateStores().then((r) => setStores(r.items)).catch(() => {}); }, []);
+  const apply = (x: AccurateSettings) => { setS(x); setDbId(x.database_id); setMyWh(x.warehouse); loadStores(); };
   useEffect(() => {
-    api.accurateSettings().then(apply).catch((e) => setMsg({ ok: false, text: e.message }));
-    api.editorContext().then((c) => setStores(c.stores.map((x) => ({ store_id: x.store_id, name: x.name })))).catch(() => {});
-  }, []);
+    setS(null); setWhs(null); setItems(null); setMsg(null); setDataMsg(null); setToken(""); setSecret(""); setWh("");
+    api.accurateSettings(sid).then(apply).catch((e) => setMsg({ ok: false, text: e.message }));
+  }, [sid]);
+  const cur = stores.find((x) => x.store_id === sid);
+  const branch = !!cur?.branch;
 
   const run = async (key: string, fn: () => Promise<void>, set = setMsg) => {
     setBusy(key);
@@ -47,18 +51,18 @@ export default function AccurateSettingsScreen() {
     try { await fn(); } catch (e: any) { set({ ok: false, text: e.message }); } finally { setBusy(""); }
   };
   const save = () => run("save", async () => {
-    apply(await api.accurateSave({ api_token: token, signature_secret: secret, database_id: dbId }));
+    apply(await api.accurateSave(sid, { api_token: token, signature_secret: secret, database_id: dbId }));
     setToken(""); setSecret("");
     setMsg({ ok: true, text: "Kunci tersimpan terenkripsi. Tekan Uji Koneksi." });
   });
   const test = () => run("test", async () => {
-    try { const x = await api.accurateTest(); apply(x); setMsg({ ok: true, text: x.last_test_message }); }
-    finally { api.accurateSettings().then(apply).catch(() => {}); }
+    try { const x = await api.accurateTest(sid); apply(x); setMsg({ ok: true, text: x.last_test_message }); }
+    finally { api.accurateSettings(sid).then(apply).catch(() => {}); }
   });
-  const loadWh = () => run("wh", async () => { setWhs((await api.accurateWarehouses()).items); }, setDataMsg);
-  const saveMap = () => run("map", async () => { apply(await api.accurateSaveMap(map)); setDataMsg({ ok: true, text: "Pemetaan cabang ↔ gudang tersimpan" }); }, setDataMsg);
-  const loadItems = useCallback((page: number) => run("items", async () => { setItems(await api.accurateItems(page, wh)); }, setDataMsg), [wh]);
-  const remove = () => { setAskDelete(false); run("del", async () => { apply(await api.accurateDelete()); setWhs(null); setItems(null); setMsg({ ok: true, text: "Kunci Accurate dihapus" }); }); };
+  const loadWh = () => run("wh", async () => { setWhs((await api.accurateWarehouses(sid)).items); }, setDataMsg);
+  const saveMap = () => run("map", async () => { apply(await api.accurateSaveWarehouse(sid, myWh)); setDataMsg({ ok: true, text: "Gudang toko ini tersimpan" }); }, setDataMsg);
+  const loadItems = useCallback((page: number) => run("items", async () => { setItems(await api.accurateItems(sid, page, wh)); }, setDataMsg), [wh, sid]);
+  const remove = () => { setAskDelete(false); run("del", async () => { apply(await api.accurateDelete(sid)); setWhs(null); setItems(null); setMsg({ ok: true, text: "Kunci Accurate toko ini dihapus" }); }); };
 
   const connected = !!s?.last_test_ok;
   return (
@@ -74,8 +78,27 @@ export default function AccurateSettingsScreen() {
 
         <AccurateGuide />
 
+        <View style={styles.card} testID="accurate-stores">
+          <Text style={styles.h}>Pilih toko</Text>
+          <Text style={styles.small}>Setiap toko/cabang memakai akun Accurate-nya sendiri. Toko yang belum mengisi kunci tidak memengaruhi toko lain.</Text>
+          {stores.map((x) => {
+            const dot = x.state === "connected" ? colors.success : x.state === "failed" ? colors.error : x.state === "untested" ? colors.warning : colors.muted;
+            const label = x.state === "connected" ? `Terhubung${x.database_name ? ` · ${x.database_name}` : ""}` : x.state === "failed" ? "Gagal terhubung" : x.state === "untested" ? "Kunci tersimpan, belum diuji" : "Belum terhubung";
+            return (
+              <Pressable key={x.store_id} testID={`accurate-store-${x.store_id}`} onPress={() => setSid(x.store_id)}
+                style={[styles.storeRow, sid === x.store_id && styles.storeOn]}>
+                <Icon name={sid === x.store_id ? "radio-button-on" : "radio-button-off"} size={18} color={sid === x.store_id ? colors.brandPrimary : colors.muted} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.label}>{x.name}</Text>
+                  <Text style={[styles.small, { color: dot }]} testID={`accurate-store-state-${x.store_id}`}>● {label}</Text>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+
         <View style={styles.card}>
-          <Text style={styles.h}>1. Kunci API</Text>
+          <Text style={styles.h}>1. Kunci API · {cur?.name ?? sid}</Text>
           <Text style={styles.small}>Di Accurate: Accurate Store → Aplikasi Saya → buat API Token untuk aplikasi PGS. Salin API Token dan Signature Secret ke sini. Kunci disimpan terenkripsi di server dan tidak pernah ditampilkan lagi.</Text>
           {s?.configured ? <Text style={styles.small} testID="accurate-hints">Tersimpan: token {s.token_hint} · secret {s.secret_hint}{s.updated_at ? ` · ${fmtDate(s.updated_at)}` : ""}</Text> : null}
           <TextInput testID="accurate-token" value={token} onChangeText={setToken} secureTextEntry autoCapitalize="none" autoCorrect={false}
@@ -104,26 +127,23 @@ export default function AccurateSettingsScreen() {
         </View>
 
         <View style={[styles.card, !connected && { opacity: 0.6 }]}>
-          <Text style={styles.h}>2. Cabang ↔ Gudang Accurate</Text>
-          <Text style={styles.small}>Stok tiap cabang PGS akan diambil dari gudang Accurate yang dipilih di sini.</Text>
+          <Text style={styles.h}>2. Gudang Accurate toko ini</Text>
+          <Text style={styles.small}>Stok {cur?.name ?? "toko ini"} diambil dari gudang ini (di akun Accurate toko ini), dan fakturnya memakai gudang yang sama.{s?.warehouse ? ` Tersimpan: ${s.warehouse}` : " Belum dipilih."}</Text>
           <Pressable testID="accurate-load-wh" style={styles.outline} onPress={loadWh} disabled={!connected || !!busy}>
             {busy === "wh" ? <ActivityIndicator color={colors.brandPrimary} /> : <Text style={styles.outlineText}>Muat Daftar Gudang</Text>}
           </Pressable>
-          {whs ? stores.map((st) => (
-            <View key={st.store_id} style={{ gap: 6 }} testID={`accurate-map-${st.store_id}`}>
-              <Text style={styles.label}>{st.name}</Text>
-              <View style={styles.pills}>
-                {[{ id: 0, name: "" }, ...whs].map((w) => (
-                  <Pressable key={w.id} style={[styles.pill, (map[st.store_id] ?? "") === w.name && styles.pillOn]} onPress={() => setMap((m) => ({ ...m, [st.store_id]: w.name }))}>
-                    <Text style={[styles.pillText, (map[st.store_id] ?? "") === w.name && { color: colors.onBrandPrimary }]}>{w.name || "Tidak dipetakan"}</Text>
-                  </Pressable>
-                ))}
-              </View>
+          {whs ? (
+            <View style={styles.pills} testID="accurate-wh-list">
+              {[{ id: 0, name: "" }, ...whs].map((w) => (
+                <Pressable key={w.id} testID={`accurate-wh-${w.name || "none"}`} style={[styles.pill, myWh === w.name && styles.pillOn]} onPress={() => setMyWh(w.name)}>
+                  <Text style={[styles.pillText, myWh === w.name && { color: colors.onBrandPrimary }]}>{w.name || "Tidak dipilih"}</Text>
+                </Pressable>
+              ))}
             </View>
-          )) : null}
+          ) : null}
           {whs ? (
             <Pressable testID="accurate-save-map" style={styles.primary} onPress={saveMap} disabled={!!busy}>
-              <Text style={styles.primaryText}>Simpan Pemetaan</Text>
+              <Text style={styles.primaryText}>Simpan Gudang</Text>
             </Pressable>
           ) : null}
         </View>
@@ -162,10 +182,10 @@ export default function AccurateSettingsScreen() {
           <Note msg={dataMsg} testID="accurate-data-msg" />
         </View>
 
-        <AccurateSync connected={connected} lastSyncAt={s?.last_sync_at} />
-        <AccurateInvoices connected={connected} customerNo={s?.customer_no ?? ""} shippingItemNo={s?.shipping_item_no ?? ""} />
+        {s ? <AccurateSync key={`sync-${sid}`} storeId={sid} branch={branch} connected={connected} lastSyncAt={s.last_sync_at} /> : null}
+        {s ? <AccurateInvoices key={`inv-${sid}`} storeId={sid} connected={connected} customerNo={s.customer_no ?? ""} shippingItemNo={s.shipping_item_no ?? ""} /> : null}
       </ScrollView>
-      <ConfirmDialog visible={askDelete} title="Hapus kunci Accurate?" message="Koneksi ke Accurate akan diputus. Data di Accurate tidak berubah."
+      <ConfirmDialog visible={askDelete} title="Hapus kunci Accurate toko ini?" message="Hanya koneksi toko ini yang diputus. Toko lain dan data di Accurate tidak berubah."
         confirmLabel="Hapus" onConfirm={remove} onCancel={() => setAskDelete(false)} />
     </View>
   );
@@ -189,5 +209,7 @@ const styles = StyleSheet.create({
   pill: { minHeight: 36, paddingHorizontal: spacing.md, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, justifyContent: "center" },
   pillOn: { backgroundColor: colors.brandPrimary, borderColor: colors.brandPrimary },
   pillText: { fontSize: 13, color: colors.onSurface },
+  storeRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.sm, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border },
+  storeOn: { borderColor: colors.brandPrimary, backgroundColor: colors.brandTertiary },
   item: { gap: 2, paddingVertical: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
 });

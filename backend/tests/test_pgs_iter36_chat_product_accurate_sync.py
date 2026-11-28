@@ -8,6 +8,10 @@ import pytest
 import requests
 from pymongo import MongoClient
 
+# OUTDATED (iter82): written for the single shared Accurate account + warehouse_map; it also APPLIES sync to real products
+# and deletes by broad filters. Superseded by tests/test_iter82_accurate_per_store.py (per-store, preview-only, mock host).
+pytestmark = pytest.mark.skip(reason="outdated single-account Accurate API; see test_iter82_accurate_per_store.py")
+
 BASE_URL = os.environ.get("EXPO_PUBLIC_BACKEND_URL").rstrip("/")
 API = f"{BASE_URL}/api"
 PID, SKU = "pgs-9957", "SGCTK7CKGD"

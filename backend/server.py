@@ -86,7 +86,8 @@ INDEXES: dict[str, list[IndexModel]] = {
         IndexModel([("parent", ASCENDING), ("count", DESCENDING)], name="parent_count"),
     ],
     "settings": [
-        IndexModel([("key", ASCENDING)], name="key", unique=True),
+        # one doc per key; per-store docs (e.g. Accurate: key="accurate" + store_id) are unique per (key, store_id)
+        IndexModel([("key", ASCENDING), ("store_id", ASCENDING)], name="key_store", unique=True),
     ],
     **support.INDEXES,
     "carts": [
@@ -122,6 +123,11 @@ INDEXES: dict[str, list[IndexModel]] = {
 
 
 async def ensure_indexes() -> None:
+    try:  # legacy unique index on settings.key blocked per-store Accurate settings
+        if "key" in await db.settings.index_information():
+            await db.settings.drop_index("key")
+    except Exception as exc:
+        logging.getLogger(__name__).error("index(settings.key drop): %s", exc)
     for coll, models in INDEXES.items():
         for model in models:
             try:

@@ -68,3 +68,11 @@ Server sudah memakai Biteship. Website hanya perlu mengikuti alur berikut (sama 
 - Di kartu "Kirim ke": tampilkan peta mini (Leaflet/OSM) dengan titik Pembeli (oranye) & Toko (biru), zoom memuat keduanya, lalu tombol **"Buka rute"**:
   `https://www.google.com/maps/dir/?api=1&origin=<toko lat,lng>&destination=<pembeli lat,lng>&travelmode=driving` (buka di tab baru).
 - Tanpa pin pembeli: sembunyikan peta, tampilkan "Pembeli tidak menyimpan pin peta — rute dicari dari alamat." dan tombol tetap membuka rute dengan destination = alamat teks (alamat, kota).
+
+# Accurate per toko (setiap toko/cabang punya akun Accurate sendiri)
+- `GET /api/admin/accurate/stores` → daftar toko + `state` ("connected" | "failed" | "untested" | "not_connected"), `token_hint`/`secret_hint` (4 karakter terakhir saja), `database_name`, `warehouse`, `branch`.
+- Semua endpoint Accurate menerima `?store_id=<id toko>`: settings (GET/PUT/DELETE), `POST /admin/accurate/test`, `GET /admin/accurate/warehouses`, `GET /admin/accurate/items`, `PUT /admin/accurate/invoice-settings`, `GET /admin/accurate/orders`.
+- Gudang per toko: `PUT /api/admin/accurate/warehouse?store_id=..` body `{ "warehouse": "NAMA GUDANG" }` (menggantikan warehouse-map).
+- Tarik data: `POST /api/admin/accurate/sync/preview` body `{ store_id, prices, stocks, new_products }` (cabang resmi: tanpa barang baru; harga masuk sebagai harga cabang).
+- Faktur otomatis memakai akun Accurate toko yang menjual pesanan.
+- Halaman Admin → Accurate: tampilkan daftar toko (pilih satu) dengan status bertitik warna, lalu kartu Kunci API / Gudang / Pratinjau / Tarik data / Faktur untuk toko terpilih.

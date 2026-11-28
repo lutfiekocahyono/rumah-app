@@ -315,20 +315,23 @@ export const api = {
   priceHistoryExportUrl: (p: { store_id?: string | null; product_id?: string | null; q?: string; kind?: string; date_from?: string; date_to?: string }) =>
     `${BASE}/api/history/price-stock/export?${qs(p)}`,
   productByCode: (code: string) => req<{ product_id: string; name: string }>(`/products/by-code?${qs({ code })}`),
-  accurateSettings: () => req<AccurateSettings>("/admin/accurate/settings"),
-  accurateSave: (b: { api_token: string; signature_secret: string; database_id: string }) => req<AccurateSettings>("/admin/accurate/settings", { method: "PUT", body: JSON.stringify(b) }),
-  accurateDelete: () => req<AccurateSettings>("/admin/accurate/settings", { method: "DELETE" }),
-  accurateTest: () => req<AccurateSettings>("/admin/accurate/test", { method: "POST" }),
-  accurateWarehouses: () => req<{ items: { id: number; name: string; description: string; suspended: boolean }[] }>("/admin/accurate/warehouses"),
-  accurateSaveMap: (warehouse_map: Record<string, string>) => req<AccurateSettings>("/admin/accurate/warehouse-map", { method: "PUT", body: JSON.stringify({ warehouse_map }) }),
-  accurateItems: (page: number, warehouse: string) =>
-    req<{ items: AccurateItem[]; page: number; page_count: number; total: number }>(`/admin/accurate/items?${qs({ page, warehouse })}`),
-  accurateSyncPreview: (b: { prices: boolean; stocks: boolean; new_products: boolean }) => req<AccuratePreview>("/admin/accurate/sync/preview", { method: "POST", body: JSON.stringify(b) }),
+  accurateStores: () => req<{ items: AccurateStoreRow[] }>("/admin/accurate/stores"),
+  accurateSettings: (sid: string) => req<AccurateSettings>(`/admin/accurate/settings?${qs({ store_id: sid })}`),
+  accurateSave: (sid: string, b: { api_token: string; signature_secret: string; database_id: string }) =>
+    req<AccurateSettings>(`/admin/accurate/settings?${qs({ store_id: sid })}`, { method: "PUT", body: JSON.stringify(b) }),
+  accurateDelete: (sid: string) => req<AccurateSettings>(`/admin/accurate/settings?${qs({ store_id: sid })}`, { method: "DELETE" }),
+  accurateTest: (sid: string) => req<AccurateSettings>(`/admin/accurate/test?${qs({ store_id: sid })}`, { method: "POST" }),
+  accurateWarehouses: (sid: string) => req<{ items: { id: number; name: string; description: string; suspended: boolean }[] }>(`/admin/accurate/warehouses?${qs({ store_id: sid })}`),
+  accurateSaveWarehouse: (sid: string, warehouse: string) =>
+    req<AccurateSettings>(`/admin/accurate/warehouse?${qs({ store_id: sid })}`, { method: "PUT", body: JSON.stringify({ warehouse }) }),
+  accurateItems: (sid: string, page: number, warehouse: string) =>
+    req<{ items: AccurateItem[]; page: number; page_count: number; total: number }>(`/admin/accurate/items?${qs({ store_id: sid, page, warehouse })}`),
+  accurateSyncPreview: (b: { store_id: string; prices: boolean; stocks: boolean; new_products: boolean }) => req<AccuratePreview>("/admin/accurate/sync/preview", { method: "POST", body: JSON.stringify(b) }),
   accurateSyncApply: (id: string, skip: string[], skip_new: string[]) =>
     req<{ preview_id: string; result: AccurateSyncResult }>(`/admin/accurate/sync/${id}/apply`, { method: "POST", body: JSON.stringify({ skip, skip_new }) }),
-  accurateInvoiceSettings: (customer_no: string, shipping_item_no: string) =>
-    req<{ customer_no: string; shipping_item_no: string }>("/admin/accurate/invoice-settings", { method: "PUT", body: JSON.stringify({ customer_no, shipping_item_no }) }),
-  accurateOrders: (sent: boolean, page = 1) => req<{ total: number; page: number; items: AccurateOrderRow[] }>(`/admin/accurate/orders?${qs({ sent, page })}`),
+  accurateInvoiceSettings: (sid: string, customer_no: string, shipping_item_no: string) =>
+    req<{ customer_no: string; shipping_item_no: string }>(`/admin/accurate/invoice-settings?${qs({ store_id: sid })}`, { method: "PUT", body: JSON.stringify({ customer_no, shipping_item_no }) }),
+  accurateOrders: (sid: string, sent: boolean, page = 1) => req<{ total: number; page: number; items: AccurateOrderRow[] }>(`/admin/accurate/orders?${qs({ store_id: sid, sent, page })}`),
   accurateInvoice: (order_id: string) => req<AccurateInvoice>(`/admin/accurate/invoice/${order_id}`),
   accurateSendInvoice: (order_id: string) => req<AccurateInvoice>(`/admin/accurate/invoice/${order_id}`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   pickupLookup: (code: string) => req<Order>("/seller/pickup/lookup", { method: "POST", body: JSON.stringify({ code }) }),
@@ -568,10 +571,11 @@ export type ProductForm = {
 };
 export type SpecKey = "material" | "color" | "size" | "dimensions" | "weight" | "origin_country" | "warranty" | "extra";
 export type AccurateSettings = {
-  configured: boolean; token_hint: string; secret_hint: string; database_id: string; database_name: string; host: string;
-  last_test_at?: string | null; last_test_ok?: boolean | null; last_test_message: string; warehouse_map: Record<string, string>;
+  store_id: string; configured: boolean; token_hint: string; secret_hint: string; database_id: string; database_name: string; host: string;
+  last_test_at?: string | null; last_test_ok?: boolean | null; last_test_message: string; warehouse: string;
   updated_at?: string | null; phase: number; write_enabled: boolean; customer_no: string; shipping_item_no: string; last_sync_at?: string | null;
 };
+export type AccurateStoreRow = AccurateSettings & { name: string; store_status: string; branch: boolean; state: "connected" | "failed" | "untested" | "not_connected" };
 export type AccurateChange = { key: string; product_id: string; name: string; sku: string; field: "price" | "stock"; store_id: string; store_name?: string; warehouse?: string; before: number; after: number };
 export type AccurateSyncResult = { price: number; stock: number; new: number; conflict: number };
 export type AccuratePreview = {
