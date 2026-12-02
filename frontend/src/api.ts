@@ -337,6 +337,10 @@ export const api = {
   pickupLookup: (code: string) => req<Order>("/seller/pickup/lookup", { method: "POST", body: JSON.stringify({ code }) }),
   pickupComplete: (code: string) => req<Order>("/seller/pickup/complete", { method: "POST", body: JSON.stringify({ code }) }),
   adminStores: () => req<AdminStore[]>("/admin/stores"),
+  agentKeys: () => req<AgentKey[]>("/admin/agent-keys"),
+  createAgentKey: (b: { store_id: string; name: string; mode: "read" | "write" }) =>
+    req<AgentKey & { api_key: string }>("/admin/agent-keys", { method: "POST", body: JSON.stringify(b) }),
+  revokeAgentKey: (id: string) => req<{ ok: boolean }>(`/admin/agent-keys/${id}`, { method: "DELETE" }),
   adminSetStoreStatus: (id: string, status: "active" | "suspended") =>
     req<Store>(`/admin/stores/${id}/status`, { method: "PUT", body: JSON.stringify({ status }) }),
   adminDeleteStore: (id: string, confirm: string) =>
@@ -663,4 +667,8 @@ export type Nota = {
   description: string; detail_item: NotaLine[]; sub_total: number; cash_discount: number; total_expense: number; tax1_amount: number;
   total_amount: number; currency: string; print_path: string;
   accurate?: { customer_no_set: boolean; connected: boolean; warehouse: string; invoice: AccurateInvoiceState };
+};
+export type AgentKey = {
+  key_id: string; store_id: string; store_name: string; name: string; mode: "read" | "write"; hint: string; active: boolean;
+  created_at: string; last_used_at?: string | null;
 };

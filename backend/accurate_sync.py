@@ -14,7 +14,9 @@ from pydantic import BaseModel, Field
 import history
 import nota
 import seller
-from accurate import INVOICE_SAVE, PGS, key, load_settings, make_client, store_or_404
+from accurate import INVOICE_SAVE, PGS, SALES_ORDER_SAVE, key, load_settings, make_client, store_or_404
+
+HANDLERS: dict = {}  # reused by the Hermes agent API
 
 WIB = timezone(timedelta(hours=7))
 PAGE_SIZE = 100
@@ -282,15 +284,31 @@ def register(api, db, require_admin):
     async def invoice_send(order_id: str, body: SendIn, admin=Depends(require_admin)):
         if not body.confirm:
             raise HTTPException(status_code=400, detail="Konfirmasi dulu sebelum mengirim faktur")
-        inv = await build_invoice(await order_or_404(order_id))
+        return await send(order_id, admin, "accurate_invoice", INVOICE_SAVE)
+
+    @api.post("/admin/accurate/sales-order/{order_id}")
+    async def sales_order_send(order_id: str, body: SendIn, admin=Depends(require_admin)):
+        """Pesanan dari aplikasi/web -> Pesanan Penjualan (sales order) di Accurate toko itu."""
+        if not body.confirm:
+            raise HTTPException(status_code=400, detail="Konfirmasi dulu sebelum mengirim pesanan penjualan")
+        return await send(order_id, admin, "accurate_sales_order", SALES_ORDER_SAVE, any_status=True)
+
+    async def send(order_id: str, admin: dict, field: str, path: str, any_status: bool = False) -> dict:
+        """Write one order to Accurate once (idempotent: number = order id, lock while sending)."""
+        o = await order_or_404(order_id)
+        inv = await build_invoice(o)
+        if any_status:  # a sales order may be made before payment, only cancelled/expired orders are refused
+            inv["problems"] = [p for p in inv["problems"] if not p.startswith("Pesanan belum dibayar")]
+            if o["status"] in ("cancelled", "expired", "failed"):
+                inv["problems"].append("Pesanan sudah dibatalkan / kedaluwarsa")
         if inv["problems"]:
             raise HTTPException(status_code=400, detail="; ".join(inv["problems"]))
         locked = await db.orders.find_one_and_update(
-            {"order_id": order_id, "$or": [{"accurate_invoice.status": {"$nin": ["sent", "sending"]}},  # a send that died >5 min ago may retry
-                                           {"accurate_invoice.status": "sending", "accurate_invoice.at": {"$lt": _now() - timedelta(minutes=5)}}]},
-            {"$set": {"accurate_invoice": {"status": "sending", "at": _now(), "by": admin["user_id"]}}})
+            {"order_id": order_id, "$or": [{f"{field}.status": {"$nin": ["sent", "sending"]}},  # a send that died >5 min ago may retry
+                                           {f"{field}.status": "sending", f"{field}.at": {"$lt": _now() - timedelta(minutes=5)}}]},
+            {"$set": {field: {"status": "sending", "at": _now(), "by": admin["user_id"]}}})
         if not locked:
-            raise HTTPException(status_code=409, detail="Faktur pesanan ini sudah/ sedang dikirim ke Accurate")
+            raise HTTPException(status_code=409, detail="Pesanan ini sudah/ sedang dikirim ke Accurate")
         form = {"customerNo": inv["customer_no"], "transDate": inv["date"], "number": inv["number"], "description": inv["description"][:250]}
         for n, ln in enumerate(inv["lines"]):
             form |= {f"detailItem[{n}].itemNo": ln["item_no"], f"detailItem[{n}].quantity": str(ln["quantity"]),
@@ -301,19 +319,21 @@ def register(api, db, require_admin):
             form["cashDiscount"] = str(inv["discount"])
         try:
             c = await make_client(db, inv["store_id"])
-            data = await c.call("POST", INVOICE_SAVE, form=form)
+            data = await c.call("POST", path, form=form)
         except HTTPException as e:
             if "sudah" in str(e.detail).lower() and ("dipakai" in str(e.detail).lower() or "digunakan" in str(e.detail).lower()):
                 # number = order id already exists: an earlier attempt reached Accurate (e.g. reply timed out) -> it is there
                 data = {"r": {"number": inv["number"]}}
             else:
-                await db.orders.update_one({"order_id": order_id}, {"$set": {"accurate_invoice": {"status": "failed", "error": e.detail, "at": _now(), "by": admin["user_id"]}}})
+                await db.orders.update_one({"order_id": order_id}, {"$set": {field: {"status": "failed", "error": e.detail, "at": _now(), "by": admin["user_id"]}}})
                 raise
         except Exception as e:
-            await db.orders.update_one({"order_id": order_id}, {"$set": {"accurate_invoice": {"status": "failed", "error": e.__class__.__name__, "at": _now(), "by": admin["user_id"]}}})
+            await db.orders.update_one({"order_id": order_id}, {"$set": {field: {"status": "failed", "error": e.__class__.__name__, "at": _now(), "by": admin["user_id"]}}})
             raise
         r = data.get("r") or {}
         state = {"status": "sent", "number": r.get("number") or inv["number"], "id": r.get("id"), "at": _now(), "by": admin["user_id"],
                  "total": inv["total"]}
-        await db.orders.update_one({"order_id": order_id}, {"$set": {"accurate_invoice": state}})
-        return {**inv, "accurate_invoice": state}
+        await db.orders.update_one({"order_id": order_id}, {"$set": {field: state}})
+        return {**inv, field: state}
+
+    HANDLERS.update({"preview": sync_preview, "apply": sync_apply, "build_invoice": build_invoice, "send": send})

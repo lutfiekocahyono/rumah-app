@@ -24,6 +24,7 @@ OFFICIAL = [
     {"store_id": "pgs-jember", "name": "Mitra PGS Jember", "city": "Jember", "email": "jember@pgs.id", "password": "Jember123!"},
 ]
 OFFICIAL_IDS = [o["store_id"] for o in OFFICIAL]
+HANDLERS: dict = {}  # route handlers reused by the Hermes agent API (same rules, same history)
 SEEDED_IDS = tuple(OFFICIAL_IDS)  # the original three: never deletable
 
 
@@ -374,6 +375,7 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
             await db.products.update_one({"product_id": product_id}, {"$set": {"restocked_at": _now()}})
         await history.record(db, ctx["user"], sid, p, {"stock": old}, {"stock": body.stock}, "stock")
         return {"product_id": product_id, "stock": body.stock}
+    HANDLERS["set_stock"] = seller_set_stock
 
     # ---------------- couriers ----------------
     @api.get("/stores/{store_id}/couriers")
@@ -529,6 +531,8 @@ def register(api, db, get_current_user, require_admin, product_out_for_user, not
             raise HTTPException(status_code=404, detail="Kode ambil tidak ditemukan di toko ini")
         store = ctx["store"] or await db.stores.find_one({"store_id": d["store_id"]}, {"_id": 0})
         return d, {"user": ctx["user"], "store": store}
+
+    HANDLERS["order_status"] = seller_order_status
 
     @api.post("/seller/pickup/lookup")
     async def pickup_lookup(body: PickupCodeIn, ctx=Depends(pickup_ctx)):

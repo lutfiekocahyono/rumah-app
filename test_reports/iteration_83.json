@@ -1,0 +1,40 @@
+{
+  "summary": "Tested the Hermes Agent API (backend + admin UI). Backend: 14 of 15 pytest tests pass, plus a rate-limit probe that passed (120 requests OK, then 429). Working: admin key create/list/revoke (raw key shown once, only the hint is listed, a revoked key gets 401, non-admin 403, bad mode 422, unknown store 404); auth 401 for a missing or wrong key; keys are bound to their store (a Jember key gets 404 for pgs-official/pgs-jombang orders and seller products); MCP initialize, notifications/initialized (202), ping, tools/list (read key 6 tools, write key 13), tools/call with isError, batch arrays, -32601 and parse error 400; REST tools list/call; read key gets 403 'hanya untuk membaca' on actions; set_stock (store_stock + price_history), set_price (branch row only, Sidoarjo price and tier_prices unchanged, 0 gives 400); update_order_status (bad transition and bad status give isError, processing then shipped with resi uppercased); accurate_sync_preview/apply against the MOCK (new_products on a branch gives 400, stock 4 and price 920000 applied, reusing a preview gives isError); accurate_send_invoice against the MOCK sends, and a second call gives 409; audit entries present. FAILED: accurate_send_sales_order always fails. The Accurate client's write guard (accurate.py:57) only allows INVOICE_SAVE, so SALES_ORDER_SAVE is refused with 403 'Aplikasi hanya membaca data Accurate, kecuali faktur penjualan...' and the order gets accurate_sales_order.status='failed'. This is the user's main request (web order into Pesanan Penjualan Accurate) and it is broken for both the agent tool and the admin endpoint POST /api/admin/accurate/sales-order/{id}. Frontend /admin/agent-keys works end to end (menu, store and mode pills, create, key and YAML shown once, list, Cabut with confirm dialog, key gets 401 afterwards).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "tools/call accurate_send_sales_order (MCP + REST) and POST /api/admin/accurate/sales-order/{order_id}", "issue": "AccurateClient.call (accurate.py:57) refuses every save.do except INVOICE_SAVE. SALES_ORDER_SAVE '/accurate/api/sales-order/save.do' gets 403 'Aplikasi hanya membaca data Accurate, kecuali faktur penjualan yang Anda konfirmasi' before any HTTP call, and send() marks the order accurate_sales_order={status:'failed'}. Sales orders can never be sent. Fix: allow path in (INVOICE_SAVE, SALES_ORDER_SAVE) when form is given (keep the guard for everything else).", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "agent_api.call()", "issue": "In the finally block, ok/err are unbound if run_tool raises anything other than HTTPException/KeyError/ValueError/TypeError (e.g. a pymongo or httpx error). The UnboundLocalError hides the real error and no audit row is written. Set ok, err = False, 'error' before the try."},
+      {"endpoint": "accurate_sync.send()", "issue": "Duplicate 'if inv[\"problems\"]: raise' block (lines 305-308)."},
+      {"endpoint": "POST /api/agent/mcp (notification)", "issue": "The 202 response body is the literal 'null' (JSONResponse(None)). The MCP spec expects 202 with no body; use Response(status_code=202)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/admin/agent-keys", "issues": ["Store and mode pills are 40px high (styles.pill minHeight 40), below the 44px touch target.", "There is no 'Salin' (copy to clipboard) button for the one-time key/YAML. Users must long-press to select the text on mobile; expo-clipboard is recommended.", "The success message 'Kunci ... dicabut' has no testID."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter83_hermes_agent_api.py", "/app/backend/tests/iter83_agent_rate_limit_probe.py", "/app/backend/tests/accurate_mock.py", "/app/test_reports/pytest/pytest_iter83.xml"],
+  "action_items": [
+    "CRITICAL: accurate.py:57: allow SALES_ORDER_SAVE in the write guard (e.g. `if any(...) and not (form is not None and path in (INVOICE_SAVE, accurate_sync.SALES_ORDER_SAVE))`; move the constant to accurate.py to avoid a circular import). Then rerun test_iter83_hermes_agent_api.py::test_accurate_send_sales_order with the mock.",
+    "agent_api.call(): initialise ok/err before the try so that unexpected exceptions are audited and not masked.",
+    "Remove the duplicated problems check in accurate_sync.send().",
+    "Optional: 202 with an empty body for MCP notifications; add a copy button for the key/YAML; pills to minHeight 44."
+  ],
+  "critical_code_review_comments": [
+    "The sales-order feature was built (endpoint, agent tool, idempotent lock) but was never reachable because of the read-only guard in AccurateClient.call.",
+    "Keys are hashed with SHA-256 and shown once; rate limiting is applied only after a valid key is found (fine given 256-bit keys).",
+    "set_price through the agent calls history.record, which raises product_events. A price DROP will notify wishlist buyers, as intended, but agents should know about it."
+  ],
+  "updated_files": ["/app/backend/tests/accurate_mock.py (added GUDANG JEMBER stock, POST /sales-order/save.do with duplicate-number check, GET /_sales_orders)", "/app/backend/tests/test_iter83_hermes_agent_api.py (new)", "/app/backend/tests/iter83_agent_rate_limit_probe.py (new)"],
+  "success_rate": {"backend": "93% (14/15 + rate limit probe pass)", "frontend": "100%"},
+  "seed_data_creation": "None kept. Created temporarily, then removed by narrow filter: TEST-AGT-* pgs-jember orders (user_id TEST_agent_user), a mock Accurate settings doc for pgs-jember (host http://127.0.0.1:9911), agent price_history / accurate_sync docs, and audit rows for my keys. TEST_* agent keys were revoked (inactive docs remain). The store_stock row (pgs-jember/pgs-9957) and the product pgs-9957 price/stock/restocked_at were restored from a snapshot and verified. pgs-official settings were never touched and real Accurate was never called.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Start the mock: cd /app/backend && python tests/accurate_mock.py 9911 &, then run python -m pytest tests/test_iter83_hermes_agent_api.py -n 0. The test inserts and removes the jember mock settings doc itself, and refuses to run if pgs-jember already has Accurate settings. It snapshots and restores store_stock/products for pgs-9957 (SKU SGCTK7CKGD). The env var is EXPO_PUBLIC_BACKEND_URL. UI login: /login with email-input/password-input/login-submit (setting localStorage before load did not authenticate). Then go to /admin and tap the menu 'Koneksi Hermes Agent'.",
+  "rca_of_issue": "accurate_send_sales_order: AccurateClient.call has the guard `if any(w in path for w in ('save.do',...)) and not (form is not None and path == INVOICE_SAVE): raise 403`. SALES_ORDER_SAVE = '/accurate/api/sales-order/save.do' contains 'save.do' and is not INVOICE_SAVE, so it is rejected locally. send() catches the HTTPException; the message has no 'sudah', so it stores status 'failed' and re-raises. Reproduce: write key on pgs-jember plus the mock settings doc, then tools/call accurate_send_sales_order on a paid order. Mitigation: whitelist SALES_ORDER_SAVE for form posts."
+}

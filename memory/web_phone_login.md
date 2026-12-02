@@ -89,3 +89,10 @@ rincian: No, Kode Barang, Nama Barang, Kuantitas, Satuan, @Harga, Diskon %, Tota
 - Ongkir: jika toko mengisi Kode Barang Ongkir → baris barang "Ongkos kirim - <kurir>"; jika belum → "Biaya Lain (Ongkir)" di ringkasan (dan belum masuk faktur Accurate).
 - Cetak/Unduh: buka `<alamat server><print_path>` di tab baru (berlaku 15 menit; ambil ulang /nota untuk tautan baru). Halaman HTML siap cetak / simpan PDF.
 - Tampilkan tombol "Lihat Nota / Faktur" di detail pesanan pembeli, Seller Center dan Admin; tampilan mengikuti urutan di atas, angka pakai format Rupiah "Rp 213.000".
+
+# Koneksi Hermes Agent (server sama untuk aplikasi & website)
+- Tidak perlu tampilan baru di website untuk pembeli. Bila website punya panel Super Admin, tambahkan halaman "Koneksi Hermes Agent":
+  `GET /api/admin/agent-keys`, `POST /api/admin/agent-keys` body `{store_id, name, mode:"read"|"write"}` (balasan `api_key` tampil SEKALI), `DELETE /api/admin/agent-keys/{key_id}`, riwayat aksi `GET /api/admin/agent-audit?store_id=`.
+- Hermes: `~/.hermes/config.yaml` → `mcp_servers: { pgs: { url: "<server>/api/agent/mcp", headers: { Authorization: "Bearer pgsa_..." } } }`.
+- REST untuk agen lain: `GET /api/agent/v1/tools`, `POST /api/agent/v1/tools/<nama>` (argumen JSON), header `Authorization: Bearer pgsa_...`.
+- Pesanan Penjualan Accurate dari admin: `POST /api/admin/accurate/sales-order/{order_id}` body `{confirm:true}`; status di `order.accurate_sales_order`.

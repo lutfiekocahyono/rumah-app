@@ -1,4 +1,4 @@
-"""Tiny fake Accurate data-host for tests: item list (per-warehouse stock) + sales-invoice save. Run: python accurate_mock.py 9911"""
+"""Tiny fake Accurate data-host for tests: item list (per-warehouse stock) + sales-invoice / sales-order save. Run: python accurate_mock.py 9911"""
 import json
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -6,8 +6,9 @@ from urllib.parse import parse_qs, urlparse
 
 ITEMS = [{"id": 1, "no": "SGCTK7CKGD", "name": "Cetakan 7 Lubang", "unitPrice": 920000, "itemType": "INVENTORY", "unit1Name": "DUS"},
          {"id": 2, "no": "ACC-NEW-001", "name": "Barang Baru Accurate", "unitPrice": 15000, "itemType": "INVENTORY", "unit1Name": "PCS"}]
-STOCK = {"GUDANG SIDOARJO": {"SGCTK7CKGD": 7}, "GUDANG JOMBANG": {"SGCTK7CKGD": 3}}
+STOCK = {"GUDANG SIDOARJO": {"SGCTK7CKGD": 7}, "GUDANG JOMBANG": {"SGCTK7CKGD": 3}, "GUDANG JEMBER": {"SGCTK7CKGD": 4}}
 INVOICES = []
+SALES_ORDERS = []
 
 
 class H(BaseHTTPRequestHandler):
@@ -28,6 +29,8 @@ class H(BaseHTTPRequestHandler):
             return self._send({"s": True, "d": d, "sp": {"page": 1, "pageCount": 1, "rowCount": len(d)}})
         if u.path.endswith("/_invoices"):
             return self._send(INVOICES)
+        if u.path.endswith("/_sales_orders"):
+            return self._send(SALES_ORDERS)
         self._send({"s": False, "d": ["unknown"]})
 
     def do_POST(self):
@@ -38,6 +41,11 @@ class H(BaseHTTPRequestHandler):
                 return self._send({"s": False, "d": ["Nomor faktur sudah dipakai"]})
             INVOICES.append(form)
             return self._send({"s": True, "d": ["Berhasil"], "r": {"id": len(INVOICES), "number": form.get("number")}})
+        if u.path.endswith("/sales-order/save.do"):
+            if any(i["number"] == form.get("number") for i in SALES_ORDERS):
+                return self._send({"s": False, "d": ["Nomor pesanan sudah dipakai"]})
+            SALES_ORDERS.append(form)
+            return self._send({"s": True, "d": ["Berhasil"], "r": {"id": len(SALES_ORDERS), "number": form.get("number")}})
         self._send({"s": False, "d": ["unknown"]})
 
 

@@ -28,6 +28,8 @@ def key(store_id: str) -> dict:
     """Each store/branch connects its OWN Accurate account: one settings document per store."""
     return {"key": "accurate", "store_id": store_id}
 INVOICE_SAVE = "/accurate/api/sales-invoice/save.do"
+SALES_ORDER_SAVE = "/accurate/api/sales-order/save.do"
+WRITES_ALLOWED = (INVOICE_SAVE, SALES_ORDER_SAVE)  # the only writes: a new invoice / sales order for one confirmed order
 
 
 def _fernet() -> Fernet:
@@ -53,9 +55,9 @@ class AccurateClient:
         return h
 
     async def call(self, method: str, path: str, params: Optional[dict] = None, form: Optional[dict] = None) -> dict:
-        """Read-only, except the one write the owner confirms per order: a new sales invoice (`write_invoice`)."""
-        if any(w in path for w in ("save.do", "delete.do", "bulk-save", "transfer")) and not (form is not None and path == INVOICE_SAVE):
-            raise HTTPException(status_code=403, detail="Aplikasi hanya membaca data Accurate, kecuali faktur penjualan yang Anda konfirmasi")
+        """Read-only, except creating a sales invoice / sales order for one order the owner (or agent with a write key) sends."""
+        if any(w in path for w in ("save.do", "delete.do", "bulk-save", "transfer")) and not (form is not None and path in WRITES_ALLOWED):
+            raise HTTPException(status_code=403, detail="Aplikasi hanya membaca data Accurate, kecuali faktur / pesanan penjualan yang Anda kirim")
         base = ACCOUNT_HOST if path.startswith("/api/") else self.host
         if not base:
             raise HTTPException(status_code=400, detail="Jalankan Uji Koneksi dulu")

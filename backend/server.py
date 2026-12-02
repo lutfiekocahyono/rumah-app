@@ -24,6 +24,7 @@ import history
 import accurate
 import accurate_sync
 import nota
+import agent_api
 import product_notify
 import push
 import fonnte
@@ -1619,6 +1620,7 @@ history.register(api, db, get_current_user)
 accurate.register(api, db, require_admin)
 accurate_sync.register(api, db, require_admin)
 nota.register(api, db, get_optional_user, JWT_SECRET, JWT_ALG)
+agent_api.register(api, db, require_admin, ACCT["rate_limit"])
 _product_digest_loop = product_notify.register(api, db, require_admin, get_current_user)
 push.register(api, db, get_current_user, require_admin)
 fonnte.register(api, db, require_admin, account.normalize_phone)
