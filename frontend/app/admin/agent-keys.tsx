@@ -9,6 +9,7 @@ import { api, type AdminStore, type AgentKey } from "@/src/api";
 import { fmtDate } from "@/src/utils/date";
 import { ScreenHeader } from "@/src/components/screen-header";
 import { ConfirmDialog } from "@/src/components/confirm-dialog";
+import { AgentAuditList } from "@/src/components/agent-audit";
 import { adminStyles, Card, Field, PrimaryButton } from "@/src/components/admin-form";
 
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
@@ -123,6 +124,8 @@ export default function AgentKeysScreen() {
             </View>
           </Card>
         ))}
+
+        <AgentAuditList stores={stores} />
       </ScrollView>
       <ConfirmDialog visible={!!revoke} title="Cabut kunci ini?" message="Agen yang memakai kunci ini langsung tidak bisa terhubung lagi."
         confirmLabel="Cabut" onConfirm={doRevoke} onCancel={() => setRevoke(null)} />

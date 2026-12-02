@@ -105,7 +105,9 @@ def register(api, db, require_admin, rate_limit):
     @api.get("/admin/agent-audit")
     async def audit(store_id: Optional[str] = None, _=Depends(require_admin)):
         q = {"store_id": store_id} if store_id else {}
-        return await db.agent_audit.find(q, {"_id": 0}).sort("at", -1).to_list(100)
+        rows = await db.agent_audit.find(q, {"_id": 0}).sort("at", -1).to_list(100)
+        names = {k["key_id"]: k["name"] for k in await db.agent_keys.find({"key_id": {"$in": list({r["key_id"] for r in rows})}}, {"key_id": 1, "name": 1}).to_list(200)}
+        return [{**r, "key_name": names.get(r["key_id"], "")} for r in rows]
 
     # ---------------- auth ----------------
     async def agent(authorization: Optional[str] = Header(default=None), x_agent_key: Optional[str] = Header(default=None)) -> dict:

@@ -341,6 +341,7 @@ export const api = {
   createAgentKey: (b: { store_id: string; name: string; mode: "read" | "write" }) =>
     req<AgentKey & { api_key: string }>("/admin/agent-keys", { method: "POST", body: JSON.stringify(b) }),
   revokeAgentKey: (id: string) => req<{ ok: boolean }>(`/admin/agent-keys/${id}`, { method: "DELETE" }),
+  agentAudit: (store_id?: string) => req<AgentAudit[]>(`/admin/agent-audit${store_id ? `?${qs({ store_id })}` : ""}`),
   adminSetStoreStatus: (id: string, status: "active" | "suspended") =>
     req<Store>(`/admin/stores/${id}/status`, { method: "PUT", body: JSON.stringify({ status }) }),
   adminDeleteStore: (id: string, confirm: string) =>
@@ -672,3 +673,4 @@ export type AgentKey = {
   key_id: string; store_id: string; store_name: string; name: string; mode: "read" | "write"; hint: string; active: boolean;
   created_at: string; last_used_at?: string | null;
 };
+export type AgentAudit = { key_id: string; key_name?: string; store_id: string; tool: string; args: Record<string, unknown>; ok: boolean; error: string; at: string };
