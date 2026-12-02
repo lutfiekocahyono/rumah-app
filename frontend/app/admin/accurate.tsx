@@ -10,6 +10,7 @@ import { ConfirmDialog } from "@/src/components/confirm-dialog";
 import { fmtDate } from "@/src/utils/date";
 import { AccurateGuide } from "@/src/components/accurate-guide";
 import { AccurateSync } from "@/src/components/accurate-sync";
+import { AccurateAutoOrders } from "@/src/components/accurate-auto-orders";
 import { AccurateInvoices } from "@/src/components/accurate-invoices";
 
 type Msg = { ok: boolean; text: string } | null;
@@ -74,7 +75,7 @@ export default function AccurateSettingsScreen() {
         <View style={styles.banner} testID="accurate-phase">
           <Icon name="shield-checkmark-outline" size={20} color={colors.brandPrimary} />
           <Text style={[styles.small, { flex: 1 }]}>
-            Aplikasi membaca barang, harga, gudang & stok dari Accurate (selalu dengan pratinjau sebelum disimpan di PGS). Satu-satunya yang ditulis ke Accurate adalah faktur penjualan yang Anda konfirmasi per pesanan.
+            Aplikasi membaca barang, harga, gudang & stok dari Accurate (selalu dengan pratinjau sebelum disimpan di PGS). Yang ditulis ke Accurate hanya faktur penjualan yang Anda konfirmasi dan Pesanan Penjualan (otomatis jika dinyalakan per toko).
           </Text>
         </View>
 
@@ -190,6 +191,7 @@ export default function AccurateSettingsScreen() {
         </View>
 
         {s ? <AccurateSync key={`sync-${sid}`} storeId={sid} branch={branch} connected={connected} lastSyncAt={s.last_sync_at} /> : null}
+        {s ? <AccurateAutoOrders key={`so-${sid}-${s.updated_at ?? ""}-${s.last_test_ok}`} storeId={sid} connected={connected} enabled={!!s.auto_sales_order} /> : null}
         {s ? <AccurateInvoices key={`inv-${sid}`} storeId={sid} connected={connected} customerNo={s.customer_no ?? ""} shippingItemNo={s.shipping_item_no ?? ""} /> : null}
       </ScrollView>
       <ConfirmDialog visible={askDelete} title="Hapus kunci Accurate toko ini?" message="Hanya koneksi toko ini yang diputus. Toko lain dan data di Accurate tidak berubah."

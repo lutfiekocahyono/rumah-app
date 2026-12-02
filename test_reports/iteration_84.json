@@ -1,0 +1,44 @@
+{
+  "summary": "Iter84: tested Pesanan Penjualan otomatis ke Accurate on the backend (10/10 pytest) and the /admin/accurate UI. Only the local mock Accurate (127.0.0.1:9912) and temporary settings docs for Toko Satu / TEST_Toko 09880 were used. The switch gate, auto send on POST /api/checkout, auto off, failed states and resend, other stores, the token reset and the duplicate-token guard all work. Checkout always returned 200. Found 1 UI state bug (switch stays ON after saving new keys), 1 layout issue in the sales-order rows and 1 outdated banner text. pgs-official settings were unchanged (••••bGd4, updated_at 2026-11-28).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/checkout -> auto_sales_order", "issue": "A sales order is sent for every new order, including midtrans/xendit orders that are still pending. If the order later expires or is cancelled, the sales order stays in Accurate and nothing marks or closes it (business decision, flag to the owner)."},
+      {"endpoint": "POST /api/admin/accurate/test", "issue": "A failed Uji Koneksi (last_test_ok=false) does not switch auto_sales_order off. New orders then record failed 'Uji Koneksi ... belum berhasil'. This works, but the UI shows the switch disabled while it is still ON."},
+      {"endpoint": "PUT /api/admin/accurate/settings", "issue": "ensure_own_app checks only api_token and signature_secret. The same app_key / Client ID can be saved for two stores without being rejected."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AccurateAutoOrders switch", "issue": "Stale state. Turn auto ON, then save a new API token/secret in the same session: the backend resets auto_sales_order to false, but the switch still shows ON (checked=true, disabled). RCA: the parent `s.auto_sales_order` is never updated by the toggle, so the `enabled` prop stays false->false and the useEffect([enabled]) never runs. Fix: pass an onChange/setS callback from accurate.tsx, or key the component on s.updated_at / s.auto_sales_order. Reference: frontend/src/components/accurate-auto-orders.tsx:21, app/admin/accurate.tsx:194", "testID": "accurate-auto-switch", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/admin/accurate - Pesanan Penjualan otomatis", "issues": [
+        "The rows use styles.item from accurate-sync.tsx (flexDirection:'row'). Order id, buyer/date, status and the 'Kirim ulang' button are squeezed into 4 narrow columns at 390px: the order id wraps to 4 lines and the error text wraps one word per line. Use a column layout for these rows (override flexDirection:'column', alignItems:'flex-start'). Reference: accurate-auto-orders.tsx:56",
+        "The Switch is 40x20 on web, below the 44px touch target. Add hitSlop or a larger wrapper.",
+        "The top banner (accurate-phase) still says the only thing written to Accurate is the sales invoice confirmed per order. It is now outdated because sales orders are also sent automatically. Reference: app/admin/accurate.tsx:78"
+      ]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter84_auto_sales_order.py", "/app/backend/tests/ui_iter84_helper.py", "/app/test_reports/pytest/pytest_iter84.xml"],
+  "action_items": [
+    "Fix the stale auto switch after saving new keys (sync parent state or remount the component).",
+    "Change the sales-order row layout in accurate-auto-orders.tsx to a column so it is readable on mobile.",
+    "Update the banner text in admin/accurate.tsx to mention automatic Pesanan Penjualan.",
+    "Optional: decide what happens in Accurate when an order that already has a sales order expires or is cancelled; optional: also reject a duplicate app_key across stores; optional: turn auto off or warn when the connection test fails."
+  ],
+  "critical_code_review_comments": [
+    "auto_sales_order runs as a BackgroundTask after the order insert, so checkout cannot fail because of it. Data problems are stored as failed. Accurate HTTP errors are stored by send() and not overwritten ($nin filter). Correct.",
+    "The send lock ($nin sent/sending, or sending older than 5 min) plus number=order_id makes sending idempotent. A manual resend of a sent order returns 409. Verified.",
+    "server.py is 1671 lines (over 700): consider splitting."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter84_auto_sales_order.py (new)", "/app/backend/tests/ui_iter84_helper.py (new)"],
+  "success_rate": {"backend": "100% (10/10)", "frontend": "~85% (all flows work; 1 state bug, layout/copy issues)"},
+  "seed_data_creation": "Temporary only, all removed by exact id: settings docs for st_c789b1a7c3 / st_ec55e73baf, TEST-p84-* products, guest TEST_g84_* carts/activity, TEST checkout orders, UI order TEST-SO84-UI0001.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Start the mock: cd /app/backend && python tests/accurate_mock.py 9912 &. Then run python -m pytest tests/test_iter84_auto_sales_order.py -n 0. The test refuses to run if Toko Satu or TEST_Toko 09880 already has Accurate settings. It uses guest checkout (X-Guest-Id, COD + pickup) with temporary TEST products, because the test stores have no products. UI: python tests/ui_iter84_helper.py create|clean. Log in at /login with a 2.5s wait before filling the form (the first fill is sometimes lost), and grant geolocation. Never click the pgs-official store actions.",
+  "rca_of_issue": "Stale switch: AccurateAutoOrders keeps its own `on` state, synced from the `enabled` prop only when the prop changes. The toggle never updates the parent `s`, so when save_settings resets auto_sales_order to false, the prop value does not change and the switch keeps showing ON."
+}

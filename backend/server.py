@@ -1347,6 +1347,7 @@ async def checkout(body: CheckoutIn, background: BackgroundTasks, owner: str = D
     left = [i for i in (await db.carts.find_one({"owner": owner}) or {}).get("items", []) if _line_key(i["product_id"], i.get("variant_id")) not in bought]
     await db.carts.update_one({"owner": owner}, {"$set": {"items": left}})
     background.add_task(notify.send_owner_order, order_doc)
+    background.add_task(accurate_sync.HANDLERS["auto_so"], order_doc["order_id"])  # only if the store switched it on
     await ACCT["notify_user"](user_id, "order", "Pesanan dibuat", f"Pesanan {order_doc['order_id']} berhasil dibuat.", f"/order/{order_doc['order_id']}")
     await ACCT["log_activity"](user_id, "order", f"Membuat pesanan {order_doc['order_id']}")
     return _order_out(order_doc)

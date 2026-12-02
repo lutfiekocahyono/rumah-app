@@ -332,6 +332,10 @@ export const api = {
   accurateInvoiceSettings: (sid: string, customer_no: string, shipping_item_no: string) =>
     req<{ customer_no: string; shipping_item_no: string }>(`/admin/accurate/invoice-settings?${qs({ store_id: sid })}`, { method: "PUT", body: JSON.stringify({ customer_no, shipping_item_no }) }),
   accurateOrders: (sid: string, sent: boolean, page = 1) => req<{ total: number; page: number; items: AccurateOrderRow[] }>(`/admin/accurate/orders?${qs({ store_id: sid, sent, page })}`),
+  accurateSalesOrders: (sid: string) => req<{ items: AccurateSalesOrderRow[] }>(`/admin/accurate/sales-orders?${qs({ store_id: sid })}`),
+  accurateAutoSalesOrder: (sid: string, enabled: boolean) =>
+    req<{ auto_sales_order: boolean }>(`/admin/accurate/auto-sales-order?${qs({ store_id: sid })}`, { method: "PUT", body: JSON.stringify({ enabled }) }),
+  accurateSendSalesOrder: (order_id: string) => req<unknown>(`/admin/accurate/sales-order/${order_id}`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   accurateInvoice: (order_id: string) => req<AccurateInvoice>(`/admin/accurate/invoice/${order_id}`),
   accurateSendInvoice: (order_id: string) => req<AccurateInvoice>(`/admin/accurate/invoice/${order_id}`, { method: "POST", body: JSON.stringify({ confirm: true }) }),
   pickupLookup: (code: string) => req<Order>("/seller/pickup/lookup", { method: "POST", body: JSON.stringify({ code }) }),
@@ -580,7 +584,7 @@ export type SpecKey = "material" | "color" | "size" | "dimensions" | "weight" | 
 export type AccurateSettings = {
   store_id: string; configured: boolean; token_hint: string; secret_hint: string; app_name: string; app_key_hint: string; database_id: string; database_name: string; host: string;
   last_test_at?: string | null; last_test_ok?: boolean | null; last_test_message: string; warehouse: string;
-  updated_at?: string | null; phase: number; write_enabled: boolean; customer_no: string; shipping_item_no: string; last_sync_at?: string | null;
+  updated_at?: string | null; phase: number; write_enabled: boolean; customer_no: string; shipping_item_no: string; auto_sales_order: boolean; last_sync_at?: string | null;
 };
 export type AccurateStoreRow = AccurateSettings & { name: string; store_status: string; branch: boolean; state: "connected" | "failed" | "untested" | "not_connected" };
 export type AccurateChange = { key: string; product_id: string; name: string; sku: string; field: "price" | "stock"; store_id: string; store_name?: string; warehouse?: string; before: number; after: number };
@@ -590,6 +594,7 @@ export type AccuratePreview = {
   counts: { price: number; stock: number; new: number; skipped: number }; changes: AccurateChange[];
   new_items: { no: string; name: string; price: number; unit: string }[]; skipped: { sku: string; name: string; reason: string }[];
 };
+export type AccurateSalesOrderRow = { order_id: string; total: number; status: string; created_at: string; buyer: string; accurate_sales_order: AccurateInvoiceState };
 export type AccurateInvoiceState = { status: "none" | "sending" | "sent" | "failed"; number?: string; error?: string; at?: string };
 export type AccurateOrderRow = { order_id: string; store_name: string; total: number; status: string; created_at: string; payment_method: string; buyer: string; item_count: number; accurate_invoice: AccurateInvoiceState };
 export type AccurateInvoice = {
