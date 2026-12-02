@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Icon from "@react-native-vector-icons/ionicons";
+import * as Clipboard from "expo-clipboard";
 
 import { colors, fontSize, radius, spacing } from "@/src/theme";
 import { api, type AdminStore, type AgentKey } from "@/src/api";
@@ -11,6 +12,17 @@ import { ConfirmDialog } from "@/src/components/confirm-dialog";
 import { adminStyles, Card, Field, PrimaryButton } from "@/src/components/admin-form";
 
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
+
+function CopyButton({ label, value, testID }: { label: string; value: string; testID: string }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => { await Clipboard.setStringAsync(value); setDone(true); setTimeout(() => setDone(false), 1500); };
+  return (
+    <Pressable testID={testID} style={styles.copyBtn} onPress={copy} accessibilityLabel={label}>
+      <Icon name={done ? "checkmark" : "copy-outline"} size={16} color={colors.onBrandPrimary} />
+      <Text style={styles.copyText}>{done ? "Tersalin" : label}</Text>
+    </Pressable>
+  );
+}
 
 /** Super Admin: per-branch access keys for Hermes Agent (MCP) / any AI agent (REST). Key is shown once. */
 export default function AgentKeysScreen() {
@@ -62,8 +74,10 @@ export default function AgentKeysScreen() {
             <Text style={adminStyles.section}>Kunci baru untuk {fresh.store}</Text>
             <Text style={adminStyles.err}>Salin sekarang — kunci ini tidak akan ditampilkan lagi.</Text>
             <Text selectable style={styles.code} testID="agent-new-key">{fresh.key}</Text>
+            <CopyButton testID="agent-copy-key" label="Salin Kunci" value={fresh.key} />
             <Text style={adminStyles.section}>Tempel di ~/.hermes/config.yaml</Text>
             <Text selectable style={styles.code} testID="agent-yaml">{yaml(fresh.key)}</Text>
+            <CopyButton testID="agent-copy-yaml" label="Salin Konfigurasi" value={yaml(fresh.key)} />
             <Text style={adminStyles.muted}>Lalu jalankan /reload mcp di Hermes (atau hermes mcp test). REST: POST {BASE}/api/agent/v1/tools/&lt;nama_tool&gt;</Text>
             <PrimaryButton testID="agent-fresh-done" label="Sudah saya salin" variant="outline" onPress={() => setFresh(null)} />
           </Card>
@@ -126,4 +140,6 @@ const styles = StyleSheet.create({
   title: { fontSize: fontSize.sm, fontWeight: "600", color: colors.onSurface },
   revoke: { minHeight: 44, minWidth: 64, alignItems: "center", justifyContent: "center", borderRadius: radius.pill, borderWidth: 1, borderColor: colors.error },
   revokeText: { color: colors.error, fontWeight: "600", fontSize: 13 },
+  copyBtn: { flexDirection: "row", gap: spacing.sm, alignItems: "center", justifyContent: "center", alignSelf: "flex-start", minHeight: 44, paddingHorizontal: spacing.lg, borderRadius: radius.pill, backgroundColor: colors.brandPrimary },
+  copyText: { color: colors.onBrandPrimary, fontWeight: "600", fontSize: 13 },
 });
