@@ -86,6 +86,8 @@ class SettingsIn(BaseModel):
     api_token: str = Field(default="", max_length=500)  # blank = keep the saved one
     signature_secret: str = Field(default="", max_length=500)
     database_id: str = Field(default="", max_length=40)
+    app_name: str = Field(default="", max_length=100)  # nama aplikasi Accurate milik cabang ini
+    app_key: str = Field(default="", max_length=200)  # App Key / Client ID aplikasi cabang (blank = keep)
 
 
 class WarehouseIn(BaseModel):
@@ -141,6 +143,7 @@ def register(api, db, require_admin):
                 "last_test_at": s.get("last_test_at"), "last_test_ok": s.get("last_test_ok"), "last_test_message": s.get("last_test_message", ""),
                 "warehouse": s.get("warehouse", ""), "updated_at": s.get("updated_at"),
                 "customer_no": s.get("customer_no", ""), "shipping_item_no": s.get("shipping_item_no", ""),
+                "app_name": s.get("app_name", ""), "app_key_hint": s.get("app_key_hint", ""),
                 "last_sync_at": s.get("last_sync_at"), "phase": 2, "write_enabled": True}
 
     @api.get("/admin/accurate/stores")
@@ -163,14 +166,33 @@ def register(api, db, require_admin):
         await store_or_404(db, store_id)
         return public(await load(store_id), store_id)
 
+    async def ensure_own_app(store_id: str, f: Fernet, tok: str, sec: str) -> None:
+        """Every branch must use its own Accurate app: refuse a token/secret already saved for another store."""
+        if not (tok or sec):
+            return
+        others = await db.settings.find({"key": "accurate", "store_id": {"$exists": True, "$ne": store_id}}, {"_id": 0}).to_list(500)
+        for o in others:
+            for field, val, label in (("api_token", tok, "API Token"), ("signature_secret", sec, "Signature Secret")):
+                try:
+                    same = bool(val) and bool(o.get(field)) and f.decrypt(o[field].encode()).decode() == val
+                except InvalidToken:
+                    same = False
+                if same:
+                    st = await db.stores.find_one({"store_id": o["store_id"]}, {"_id": 0, "name": 1}) or {}
+                    raise HTTPException(status_code=400, detail=f"{label} ini sudah dipakai {st.get('name', o['store_id'])}. "
+                                                                "Setiap cabang wajib memakai aplikasi Accurate sendiri")
+
     @api.put("/admin/accurate/settings")
     async def save_settings(body: SettingsIn, store_id: str = PGS, admin=Depends(require_admin)):
         await store_or_404(db, store_id)
         s, f = await load(store_id), _fernet()
-        upd: dict = {"database_id": body.database_id.strip(), "updated_at": datetime.now(timezone.utc), "updated_by": admin["user_id"]}
+        upd: dict = {"database_id": body.database_id.strip(), "app_name": body.app_name.strip(), "updated_at": datetime.now(timezone.utc), "updated_by": admin["user_id"]}
         tok, sec = body.api_token.strip(), body.signature_secret.strip()
         if not s.get("api_token") and not (tok and sec):
             raise HTTPException(status_code=400, detail="API Token dan Signature Secret wajib diisi")
+        await ensure_own_app(store_id, f, tok, sec)
+        if body.app_key.strip():
+            upd |= {"app_key": f.encrypt(body.app_key.strip().encode()).decode(), "app_key_hint": _hint(body.app_key.strip())}
         if tok:
             upd |= {"api_token": f.encrypt(tok.encode()).decode(), "token_hint": _hint(tok)}
         if sec:

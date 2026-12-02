@@ -25,6 +25,8 @@ export default function AccurateSettingsScreen() {
   const [token, setToken] = useState("");
   const [secret, setSecret] = useState("");
   const [dbId, setDbId] = useState("");
+  const [appName, setAppName] = useState("");
+  const [appKey, setAppKey] = useState("");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<Msg>(null);
   const [stores, setStores] = useState<AccurateStoreRow[]>([]);
@@ -37,9 +39,9 @@ export default function AccurateSettingsScreen() {
   const [dataMsg, setDataMsg] = useState<Msg>(null);
 
   const loadStores = useCallback(() => { api.accurateStores().then((r) => setStores(r.items)).catch(() => {}); }, []);
-  const apply = (x: AccurateSettings) => { setS(x); setDbId(x.database_id); setMyWh(x.warehouse); loadStores(); };
+  const apply = (x: AccurateSettings) => { setS(x); setDbId(x.database_id); setAppName(x.app_name || ""); setMyWh(x.warehouse); loadStores(); };
   useEffect(() => {
-    setS(null); setWhs(null); setItems(null); setMsg(null); setDataMsg(null); setToken(""); setSecret(""); setWh("");
+    setS(null); setWhs(null); setItems(null); setMsg(null); setDataMsg(null); setToken(""); setSecret(""); setAppKey(""); setWh("");
     api.accurateSettings(sid).then(apply).catch((e) => setMsg({ ok: false, text: e.message }));
   }, [sid]);
   const cur = stores.find((x) => x.store_id === sid);
@@ -51,8 +53,8 @@ export default function AccurateSettingsScreen() {
     try { await fn(); } catch (e: any) { set({ ok: false, text: e.message }); } finally { setBusy(""); }
   };
   const save = () => run("save", async () => {
-    apply(await api.accurateSave(sid, { api_token: token, signature_secret: secret, database_id: dbId }));
-    setToken(""); setSecret("");
+    apply(await api.accurateSave(sid, { api_token: token, signature_secret: secret, database_id: dbId, app_name: appName, app_key: appKey }));
+    setToken(""); setSecret(""); setAppKey("");
     setMsg({ ok: true, text: "Kunci tersimpan terenkripsi. Tekan Uji Koneksi." });
   });
   const test = () => run("test", async () => {
@@ -90,6 +92,7 @@ export default function AccurateSettingsScreen() {
                 <Icon name={sid === x.store_id ? "radio-button-on" : "radio-button-off"} size={18} color={sid === x.store_id ? colors.brandPrimary : colors.muted} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.label}>{x.name}</Text>
+                  <Text style={styles.small} testID={`accurate-store-app-${x.store_id}`}>{x.app_name ? `Aplikasi: ${x.app_name}` : "Aplikasi Accurate belum diisi"}</Text>
                   <Text style={[styles.small, { color: dot }]} testID={`accurate-store-state-${x.store_id}`}>● {label}</Text>
                 </View>
               </Pressable>
@@ -99,8 +102,12 @@ export default function AccurateSettingsScreen() {
 
         <View style={styles.card}>
           <Text style={styles.h}>1. Kunci API · {cur?.name ?? sid}</Text>
-          <Text style={styles.small}>Di Accurate: Accurate Store → Aplikasi Saya → buat API Token untuk aplikasi PGS. Salin API Token dan Signature Secret ke sini. Kunci disimpan terenkripsi di server dan tidak pernah ditampilkan lagi.</Text>
-          {s?.configured ? <Text style={styles.small} testID="accurate-hints">Tersimpan: token {s.token_hint} · secret {s.secret_hint}{s.updated_at ? ` · ${fmtDate(s.updated_at)}` : ""}</Text> : null}
+          <Text style={styles.small}>Setiap cabang memakai aplikasi Accurate sendiri. Di Accurate cabang ini: Accurate Store → Aplikasi Saya → buat aplikasi & API Token khusus cabang ini, lalu salin ke sini. Token/secret yang sudah dipakai cabang lain akan ditolak. Kunci disimpan terenkripsi di server dan tidak pernah ditampilkan lagi.</Text>
+          {s?.configured ? <Text style={styles.small} testID="accurate-hints">Tersimpan: token {s.token_hint} · secret {s.secret_hint}{s.app_key_hint ? ` · app key ${s.app_key_hint}` : ""}{s.updated_at ? ` · ${fmtDate(s.updated_at)}` : ""}</Text> : null}
+          <TextInput testID="accurate-app-name" value={appName} onChangeText={setAppName} placeholder="Nama aplikasi Accurate cabang ini"
+            placeholderTextColor={colors.muted} style={styles.input} />
+          <TextInput testID="accurate-app-key" value={appKey} onChangeText={setAppKey} secureTextEntry autoCapitalize="none" autoCorrect={false}
+            placeholder={s?.app_key_hint ? "App Key baru (opsional)" : "App Key / Client ID (opsional)"} placeholderTextColor={colors.muted} style={styles.input} />
           <TextInput testID="accurate-token" value={token} onChangeText={setToken} secureTextEntry autoCapitalize="none" autoCorrect={false}
             placeholder={s?.configured ? "API Token baru (opsional)" : "API Token"} placeholderTextColor={colors.muted} style={styles.input} />
           <TextInput testID="accurate-secret" value={secret} onChangeText={setSecret} secureTextEntry autoCapitalize="none" autoCorrect={false}

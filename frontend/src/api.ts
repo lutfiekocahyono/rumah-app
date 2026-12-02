@@ -317,7 +317,7 @@ export const api = {
   productByCode: (code: string) => req<{ product_id: string; name: string }>(`/products/by-code?${qs({ code })}`),
   accurateStores: () => req<{ items: AccurateStoreRow[] }>("/admin/accurate/stores"),
   accurateSettings: (sid: string) => req<AccurateSettings>(`/admin/accurate/settings?${qs({ store_id: sid })}`),
-  accurateSave: (sid: string, b: { api_token: string; signature_secret: string; database_id: string }) =>
+  accurateSave: (sid: string, b: { api_token: string; signature_secret: string; database_id: string; app_name: string; app_key: string }) =>
     req<AccurateSettings>(`/admin/accurate/settings?${qs({ store_id: sid })}`, { method: "PUT", body: JSON.stringify(b) }),
   accurateDelete: (sid: string) => req<AccurateSettings>(`/admin/accurate/settings?${qs({ store_id: sid })}`, { method: "DELETE" }),
   accurateTest: (sid: string) => req<AccurateSettings>(`/admin/accurate/test?${qs({ store_id: sid })}`, { method: "POST" }),
@@ -578,7 +578,7 @@ export type ProductForm = {
 };
 export type SpecKey = "material" | "color" | "size" | "dimensions" | "weight" | "origin_country" | "warranty" | "extra";
 export type AccurateSettings = {
-  store_id: string; configured: boolean; token_hint: string; secret_hint: string; database_id: string; database_name: string; host: string;
+  store_id: string; configured: boolean; token_hint: string; secret_hint: string; app_name: string; app_key_hint: string; database_id: string; database_name: string; host: string;
   last_test_at?: string | null; last_test_ok?: boolean | null; last_test_message: string; warehouse: string;
   updated_at?: string | null; phase: number; write_enabled: boolean; customer_no: string; shipping_item_no: string; last_sync_at?: string | null;
 };
