@@ -4,7 +4,6 @@ A. Tarik dari Accurate -> PGS: harga jual (katalog bersama) & stok per cabang (g
    (dibuat nonaktif). Selalu lewat pratinjau; tidak ada yang tersimpan sebelum pemilik menekan Terapkan.
 B. Kirim pesanan online -> Accurate sebagai faktur penjualan, satu per satu, hanya setelah pemilik konfirmasi.
    Nomor faktur = nomor pesanan PGS, jadi pesanan yang sama tidak bisa masuk dua kali."""
-import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import List
@@ -17,7 +16,6 @@ import nota
 import seller
 from accurate import INVOICE_SAVE, PGS, SALES_ORDER_SAVE, key, load_settings, make_client, store_or_404
 
-log = logging.getLogger("accurate_sync")
 HANDLERS: dict = {}  # reused by the Hermes agent API
 
 WIB = timezone(timedelta(hours=7))
@@ -49,10 +47,6 @@ class ApplyIn(BaseModel):
 class InvoiceSettingsIn(BaseModel):
     customer_no: str = Field(min_length=1, max_length=60)
     shipping_item_no: str = Field(default="", max_length=60)
-
-
-class AutoIn(BaseModel):
-    enabled: bool
 
 
 class SendIn(BaseModel):
@@ -342,38 +336,4 @@ def register(api, db, require_admin):
         await db.orders.update_one({"order_id": order_id}, {"$set": {field: state}})
         return {**inv, field: state}
 
-    # ============================================================ C. pesanan penjualan otomatis
-    SYSTEM = {"user_id": "auto-accurate"}
-
-    @api.put("/admin/accurate/auto-sales-order")
-    async def auto_sales_order_set(body: AutoIn, store_id: str = PGS, _=Depends(require_admin)):
-        await store_or_404(db, store_id)
-        s = await load_settings(db, store_id)
-        if body.enabled and not (s.get("api_token") and s.get("last_test_ok")):
-            raise HTTPException(status_code=400, detail="Hubungkan dan uji koneksi Accurate toko ini dulu")
-        await db.settings.update_one(key(store_id), {"$set": {"auto_sales_order": body.enabled}})
-        return {"auto_sales_order": body.enabled}
-
-    @api.get("/admin/accurate/sales-orders")
-    async def sales_orders(store_id: str = PGS, _=Depends(require_admin)):
-        """Pesanan terbaru toko ini beserta status Pesanan Penjualan di Accurate."""
-        docs = await db.orders.find({"store_id": store_id}, {"_id": 0, "order_id": 1, "total": 1, "status": 1, "created_at": 1,
-                                                            "shipping.full_name": 1, "accurate_sales_order": 1}).sort("created_at", -1).to_list(20)
-        return {"items": [{"order_id": o["order_id"], "total": o["total"], "status": o["status"], "created_at": o["created_at"],
-                           "buyer": (o.get("shipping") or {}).get("full_name", ""),
-                           "accurate_sales_order": o.get("accurate_sales_order") or {"status": "none"}} for o in docs]}
-
-    async def auto_sales_order(order_id: str) -> None:
-        """Called after every new order: if the selling store switched it on, send it to its own Accurate as a sales order."""
-        o = await db.orders.find_one({"order_id": order_id}, {"_id": 0, "store_id": 1})
-        if not o or not (await load_settings(db, o["store_id"])).get("auto_sales_order"):
-            return
-        try:
-            await send(order_id, SYSTEM, "accurate_sales_order", SALES_ORDER_SAVE, any_status=True)
-        except HTTPException as e:  # data problems are refused before sending -> keep the reason so the admin can fix and resend
-            await db.orders.update_one({"order_id": order_id, "accurate_sales_order.status": {"$nin": ["sent", "sending", "failed"]}},
-                                       {"$set": {"accurate_sales_order": {"status": "failed", "error": e.detail, "at": _now(), "by": SYSTEM["user_id"]}}})
-        except Exception:
-            log.exception("auto sales order %s", order_id)
-
-    HANDLERS.update({"preview": sync_preview, "apply": sync_apply, "build_invoice": build_invoice, "send": send, "auto_so": auto_sales_order})
+    HANDLERS.update({"preview": sync_preview, "apply": sync_apply, "build_invoice": build_invoice, "send": send})

@@ -328,4 +328,4 @@ Iteration 2: import all data from pusatgrosirsidoarjo.com; tiered pricing (pembe
 - Tombol Salin Kunci & Salin Konfigurasi (expo-clipboard) di admin/agent-keys.tsx (Des 2026)
 - Riwayat aksi Hermes per cabang (src/components/agent-audit.tsx) di Admin > Koneksi Hermes Agent; GET /admin/agent-audit kini menyertakan key_name (Des 2026)
 - Accurate per cabang: tiap cabang wajib aplikasi Accurate sendiri (app_name, app_key terenkripsi); token/secret yang sudah dipakai cabang lain ditolak (Des 2026)
-- Pesanan Penjualan otomatis ke Accurate per toko (settings.auto_sales_order, default mati; dimatikan saat kunci diganti). GET /admin/accurate/sales-orders, PUT /admin/accurate/auto-sales-order; komponen accurate-auto-orders.tsx (Des 2026)
+- Pengiriman ke Accurate dikerjakan Hermes Agent lewat API (bukan otomatis di aplikasi): list_orders filter accurate_sales_order/accurate_invoice (none|failed|sent), accurate_check_order (cek tanpa kirim), accurate_send_sales_order / accurate_send_invoice (Des 2026)

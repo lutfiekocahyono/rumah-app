@@ -137,8 +137,8 @@ def test_mcp_protocol(rk, wk):
     assert r.status_code == 200 and r.json()["result"]["serverInfo"]["name"] == "pgs-marketplace" and "tools" in r.json()["result"]["capabilities"]
     assert mcp(rk, {"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202
     assert mcp(rk, {"jsonrpc": "2.0", "id": 2, "method": "ping"}).json()["result"] == {}
-    assert len(mcp(rk, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"}).json()["result"]["tools"]) == 6
-    assert len(mcp(wk, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"}).json()["result"]["tools"]) == 13
+    assert len(mcp(rk, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"}).json()["result"]["tools"]) == 7
+    assert len(mcp(wk, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"}).json()["result"]["tools"]) == 14
     e = mcp(rk, {"jsonrpc": "2.0", "id": 4, "method": "foo/bar"}).json()
     assert e["error"]["code"] == -32601
     b = mcp(rk, [{"jsonrpc": "2.0", "id": 5, "method": "ping"}, {"jsonrpc": "2.0", "method": "notifications/initialized"},
@@ -190,7 +190,7 @@ def test_store_binding(rk):
 def test_rest_tools(rk):
     h = {"Authorization": f"Bearer {rk}"}
     r = requests.get(f"{API}/agent/v1/tools", headers=h).json()
-    assert r["mode"] == "read" and len(r["tools"]) == 6
+    assert r["mode"] == "read" and len(r["tools"]) == 7
     p = requests.post(f"{API}/agent/v1/tools/get_product", headers=h, json={"product_id": PID})
     assert p.status_code == 200 and p.json()["result"]["sku"] == "SGCTK7CKGD"
     assert requests.post(f"{API}/agent/v1/tools/nope", headers=h, json={}).status_code == 404
@@ -286,6 +286,20 @@ def test_accurate_send_invoice(wk, mock_settings):
     assert db.orders.find_one({"order_id": oid})["accurate_invoice"]["status"] == "sent"
     again = requests.post(f"{API}/agent/v1/tools/accurate_send_invoice", headers={"Authorization": f"Bearer {wk}"}, json={"order_id": oid})
     assert again.status_code == 409
+
+
+def test_hermes_poll_check_send(rk, wk, mock_settings):
+    """Hermes flow: find orders not yet in Accurate -> check -> send -> no longer listed as 'none'."""
+    import json
+    oid = mk_order("pending")
+    ids = lambda f: [o["order_id"] for o in json.loads(call(rk, "list_orders", {"accurate_sales_order": f})["content"][0]["text"])["items"]]
+    assert oid in ids("none")
+    chk = json.loads(call(rk, "accurate_check_order", {"order_id": oid})["content"][0]["text"])
+    assert chk["can_send_sales_order"] is True and chk["can_send_invoice"] is False and chk["number"]
+    assert db.orders.find_one({"order_id": oid}).get("accurate_sales_order") is None  # check sends nothing
+    assert call(wk, "accurate_send_sales_order", {"order_id": oid})["isError"] is False
+    assert oid not in ids("none") and oid in ids("sent")
+
 
 
 # ---------- audit ----------

@@ -143,7 +143,7 @@ def register(api, db, require_admin):
                 "last_test_at": s.get("last_test_at"), "last_test_ok": s.get("last_test_ok"), "last_test_message": s.get("last_test_message", ""),
                 "warehouse": s.get("warehouse", ""), "updated_at": s.get("updated_at"),
                 "customer_no": s.get("customer_no", ""), "shipping_item_no": s.get("shipping_item_no", ""),
-                "auto_sales_order": bool(s.get("auto_sales_order")), "app_name": s.get("app_name", ""), "app_key_hint": s.get("app_key_hint", ""),
+                "app_name": s.get("app_name", ""), "app_key_hint": s.get("app_key_hint", ""),
                 "last_sync_at": s.get("last_sync_at"), "phase": 2, "write_enabled": True}
 
     @api.get("/admin/accurate/stores")
@@ -198,7 +198,7 @@ def register(api, db, require_admin):
         if sec:
             upd |= {"signature_secret": f.encrypt(sec.encode()).decode(), "secret_hint": _hint(sec)}
         if tok or sec:  # new keys: the old host/session/test result no longer apply
-            upd |= {"host": "", "session": "", "auto_sales_order": False, "last_test_ok": None, "last_test_message": "", "database_name": ""}
+            upd |= {"host": "", "session": "", "last_test_ok": None, "last_test_message": "", "database_name": ""}
         await db.settings.update_one(key(store_id), {"$set": upd}, upsert=True)
         return public(await load(store_id), store_id)
 
@@ -231,7 +231,7 @@ def register(api, db, require_admin):
                 info["database_id"] = str(dbs["id"])
             await db.settings.update_one(key(store_id), {"$set": info})
         except HTTPException as e:
-            await db.settings.update_one(key(store_id), {"$set": {"last_test_at": now, "last_test_ok": False, "auto_sales_order": False, "last_test_message": e.detail}})
+            await db.settings.update_one(key(store_id), {"$set": {"last_test_at": now, "last_test_ok": False, "last_test_message": e.detail}})
             raise
         return public(await load(store_id), store_id)
 

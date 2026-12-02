@@ -52,10 +52,13 @@ TOOLS = {
     "list_products": (False, "Cari produk katalog toko ini beserta SKU (kode barang Accurate), harga & stok cabang. 20 per halaman.",
                       _s({"q": STR, "page": INT, "only_active": BOOL})),
     "get_product": (False, "Detail satu produk (harga, stok, varian, SKU).", _s({"product_id": STR}, ["product_id"])),
-    "list_orders": (False, "Daftar pesanan toko ini (terbaru dulu). status: pending|paid|processing|shipped|completed|cancelled|expired.",
-                    _s({"status": STR, "page": INT})),
+    "list_orders": (False, "Daftar pesanan toko ini (terbaru dulu). status: pending|paid|processing|shipped|completed|cancelled|expired. "
+                           "accurate_sales_order / accurate_invoice: none|failed|sent untuk mencari pesanan yang belum/gagal dikirim ke Accurate.",
+                    _s({"status": STR, "accurate_sales_order": STR, "accurate_invoice": STR, "page": INT})),
     "get_order": (False, "Detail pesanan: barang, pembeli (nama & no HP), alamat, kurir, status pengiriman, status Accurate.",
                   _s({"order_id": STR}, ["order_id"])),
+    "accurate_check_order": (False, "Periksa sebelum kirim ke Accurate: nomor, pelanggan, baris barang (SKU, gudang), total, dan daftar masalah yang harus "
+                                    "diperbaiki dulu. Tidak mengirim apa pun.", _s({"order_id": STR}, ["order_id"])),
     "sales_daily": (False, "Ringkasan penjualan harian (jumlah pesanan & omzet, WIB) toko ini.", _s({"days": INT})),
     "update_order_status": (True, "Ubah status pesanan: processing | shipped (wajib tracking_number kecuali ambil di toko) | completed | cancelled.",
                             _s({"order_id": STR, "status": STR, "tracking_number": STR}, ["order_id", "status"])),
@@ -183,6 +186,11 @@ def register(api, db, require_admin, rate_limit):
         if name == "list_orders":
             page = max(1, int(a.get("page") or 1))
             q = {"store_id": sid, **({"status": a["status"]} if a.get("status") else {})}
+            for f in ("accurate_sales_order", "accurate_invoice"):
+                if a.get(f) == "none":
+                    q[f"{f}.status"] = {"$nin": ["sent", "sending", "failed"]}
+                elif a.get(f):
+                    q[f"{f}.status"] = a[f]
             docs = await db.orders.find(q, {"_id": 0}).sort("created_at", -1).skip((page - 1) * 20).limit(20).to_list(20)
             return {"total": await db.orders.count_documents(q), "page": page, "items": [order_row(o) for o in docs]}
         if name == "get_order":
@@ -193,6 +201,11 @@ def register(api, db, require_admin, rate_limit):
                     "address": {"address": sh.get("address", ""), "city": sh.get("city", ""), "lat": sh.get("lat"), "lng": sh.get("lng")},
                     "status_history": o.get("status_history", []), "shipment": o.get("biteship"),
                     "accurate_sales_order": o.get("accurate_sales_order"), "accurate_invoice": o.get("accurate_invoice")}
+        if name == "accurate_check_order":
+            inv = await accurate_sync.HANDLERS["build_invoice"](await own_order(sid, a["order_id"]))
+            return {**inv, "can_send_sales_order": not [p for p in inv["problems"] if not p.startswith("Pesanan belum dibayar")]
+                    and (await own_order(sid, a["order_id"]))["status"] not in ("cancelled", "expired", "failed"),
+                    "can_send_invoice": not inv["problems"]}
         if name == "sales_daily":
             days = min(90, max(1, int(a.get("days") or 7)))
             start = (datetime.now(WIB) - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
